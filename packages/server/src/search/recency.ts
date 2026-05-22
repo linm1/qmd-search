@@ -27,9 +27,13 @@ function computeAgeMs(chunk: ScoredChunk, nowMs: number): number | undefined {
 
   // Explicit meta.date always wins — parse and use it regardless of docType.
   if (metaDate !== undefined && metaDate !== null && metaDate !== '') {
-    const parsed = Date.parse(String(metaDate));
-    if (!Number.isNaN(parsed)) {
-      return nowMs - parsed;
+    // Only accept ISO 8601 date strings (YYYY-MM-DD or with time component)
+    const dateStr = String(metaDate);
+    if (/^\d{4}-\d{2}-\d{2}/.test(dateStr)) {
+      const parsed = Date.parse(dateStr);
+      if (!Number.isNaN(parsed)) {
+        return Math.max(0, nowMs - parsed);
+      }
     }
   }
 
@@ -59,7 +63,7 @@ export function applyRecency(chunks: ScoredChunk[], nowMs: number = Date.now()):
     const ageMs = computeAgeMs(chunk, nowMs);
 
     // No boost applicable (e.g. protocol/sap/spec with no meta.date)
-    if (ageMs === undefined || ageMs < 0 || ageMs > FRESHNESS_WINDOW_MS) {
+    if (ageMs === undefined || ageMs > FRESHNESS_WINDOW_MS) {
       return {
         ...chunk,
         scoreBreakdown: {

@@ -44,22 +44,30 @@ export async function rerankChunks(
 
   const candidates = chunks.map((c) => c.text);
 
-  const response = await fetch(`${extractorUrl}/rerank`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ query, candidates }),
-  });
+  let json: unknown;
+  try {
+    const res = await fetch(`${extractorUrl}/rerank`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query, candidates }),
+    });
 
-  if (!response.ok) {
-    throw new Error(`Rerank sidecar responded with HTTP ${response.status}: ${await response.text()}`);
+    if (!res.ok) throw new Error(`/rerank returned ${res.status}`);
+    json = await res.json();
+  } catch (err) {
+    throw new Error(`rerankChunks: sidecar request failed: ${err}`);
   }
 
-  const data = (await response.json()) as RerankResponse;
+  const data = json as RerankResponse;
 
   if (!Array.isArray(data.scores) || data.scores.length !== chunks.length) {
     throw new Error(
       `Rerank sidecar returned ${data.scores?.length ?? 'missing'} scores for ${chunks.length} candidates`,
     );
+  }
+
+  if (!data.scores.every((s: unknown) => typeof s === 'number')) {
+    throw new Error('rerankChunks: sidecar returned non-numeric scores');
   }
 
   // Build new ScoredChunk objects with rerankScore populated (immutable)
