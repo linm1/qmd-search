@@ -1,12 +1,15 @@
 import { pathToFileURL } from 'node:url';
 
 import Database from 'better-sqlite3';
+import { Hono } from 'hono';
 import { load as loadSqliteVec } from 'sqlite-vec';
 
 import { loadConfig, type ServerConfig } from './config.js';
 import { migrateDatabase, type MigrationResult } from './db/migrate.js';
 import { runExtractorCacheGC } from './indexer/gc.js';
 import { startWatcher } from './indexer/watcher.js';
+import { buildIndexStatusHandler } from './routes/index_status.js';
+import { buildReindexHandler } from './routes/reindex.js';
 
 export interface ServerBootstrap {
   config: ServerConfig;
@@ -25,6 +28,23 @@ export function bootstrapServer(env: NodeJS.ProcessEnv = process.env): ServerBoo
     config,
     migration,
   };
+}
+
+/**
+ * Build and return the Hono application with all routes registered.
+ * Separated from `main()` so tests can import the app without starting a
+ * live server or watcher.
+ */
+export function buildApp(
+  db: Database.Database,
+  config: ServerConfig,
+): Hono {
+  const app = new Hono();
+
+  app.get('/index/status', buildIndexStatusHandler(db, config));
+  app.post('/reindex', buildReindexHandler(db, config));
+
+  return app;
 }
 
 
