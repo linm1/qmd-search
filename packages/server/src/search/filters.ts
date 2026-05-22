@@ -28,6 +28,14 @@ export interface FilterResult {
 }
 
 /**
+ * Escape literal SQL LIKE special characters (% and _) so they are matched
+ * as literals instead of wildcard patterns.
+ */
+function escapeLike(s: string): string {
+  return s.replace(/%/g, '\\%').replace(/_/g, '\\_');
+}
+
+/**
  * Convert a glob pattern to a SQL LIKE pattern:
  *   * → %
  *   ? → _
@@ -93,8 +101,8 @@ export function buildFilterClause(filters: SearchFilters): FilterResult {
     const prefix = filters.pathPrefix.endsWith('/')
       ? filters.pathPrefix
       : `${filters.pathPrefix}/`;
-    conditions.push("c.file_path LIKE ? || '%'");
-    params.push(prefix);
+    conditions.push("c.file_path LIKE ? || '%' ESCAPE '\\'");
+    params.push(escapeLike(prefix));
   }
 
   if (filters.pathGlob !== undefined) {

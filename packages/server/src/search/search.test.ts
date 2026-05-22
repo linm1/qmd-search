@@ -111,14 +111,14 @@ test('buildFilterClause: study and status', () => {
 test('buildFilterClause: pathPrefix without trailing slash gets normalised', () => {
   const filters: SearchFilters = { pathPrefix: 'docs/reports' };
   const result = buildFilterClause(filters);
-  assert.equal(result.clause, "c.file_path LIKE ? || '%'");
+  assert.equal(result.clause, "c.file_path LIKE ? || '%' ESCAPE '\\'");
   assert.deepEqual(result.params, ['docs/reports/']);
 });
 
 test('buildFilterClause: pathPrefix with trailing slash is not doubled', () => {
   const filters: SearchFilters = { pathPrefix: 'docs/reports/' };
   const result = buildFilterClause(filters);
-  assert.equal(result.clause, "c.file_path LIKE ? || '%'");
+  assert.equal(result.clause, "c.file_path LIKE ? || '%' ESCAPE '\\'");
   assert.deepEqual(result.params, ['docs/reports/']);
 });
 

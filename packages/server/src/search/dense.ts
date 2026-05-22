@@ -44,6 +44,10 @@ export function denseSearch(
   filterParams: unknown[],
   topK: number,
 ): SearchHit[] {
+  if (queryVector.length !== 1024) {
+    throw new Error(`denseSearch: expected 1024-dim vector, got ${queryVector.length}`);
+  }
+
   const embeddingBuf = serializeVector(queryVector);
 
   // Over-fetch from the KNN scan (topK * 4, min 80) so that post-filtering
