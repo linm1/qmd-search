@@ -28,7 +28,7 @@ import { load as loadSqliteVec } from 'sqlite-vec';
 import type { Chunk, SearchRequest } from '@qmd-search/core';
 
 import type { ServerConfig } from '../config.js';
-import { insertChunk, insertVector } from '../db/repo.js';
+import { getActiveJob, insertChunk, insertVector } from '../db/repo.js';
 import { buildApp } from '../index.js';
 
 // ---------------------------------------------------------------------------
@@ -205,6 +205,13 @@ function makeNotReadySidecarFetch(): MockFetchFn {
       status: 200,
       headers: { 'Content-Type': 'application/json' },
     });
+  };
+}
+
+/** Mock that throws a network error on every fetch (simulates ECONNREFUSED). */
+function makeNetworkErrorFetch(): MockFetchFn {
+  return async (): Promise<Response> => {
+    throw new TypeError('fetch failed: ECONNREFUSED');
   };
 }
 
@@ -469,6 +476,82 @@ test('POST /search: timingMs has bm25, dense, rerank, total fields', async () =>
     assert.ok('total' in timing, 'timingMs.total must exist');
 
     assert.ok(typeof timing.total === 'number' && timing.total >= 0, 'total must be >= 0');
+  } finally {
+    closeTestContext(ctx);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// 503 — stale index with autoReindexOnModelChange:true triggers reindex job
+// ---------------------------------------------------------------------------
+
+test('POST /search: stale index with autoReindexOnModelChange triggers reindex and returns 503 staleIndex', async () => {
+  // Use a fresh context with mismatched model ID so isStaleIndex returns true
+  const ctx = openTestContext({ seedMeta: false });
+
+  // Patch config to enable auto-reindex
+  const config: ServerConfig = { ...ctx.config, autoReindexOnModelChange: true };
+
+  try {
+    // Seed meta with a different model id than models.json (which has BAAI/bge-m3)
+    ctx.db.prepare(
+      `INSERT INTO meta(key, value, updated_at) VALUES (?, ?, ?)`,
+    ).run('embed_model_id', 'old-model/different-v1', Date.now());
+
+    // Seed a chunk so emptyIndex check doesn't fire first
+    seedChunkWithVector(ctx.db, 'doc/a.qmd#0', 'doc/a.qmd');
+
+    const app = buildApp(ctx.db, config);
+    const res = await withMockFetch(makeReadySidecarFetch(1), () =>
+      app.request('/search', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(makeSearchBody()),
+      }),
+    );
+
+    // Must still return 503 staleIndex (reindex runs in background, not blocking)
+    assert.equal(res.status, 503);
+    const body = (await res.json()) as Record<string, unknown>;
+    assert.equal(body.error, 'staleIndex', 'error must be staleIndex');
+
+    // Give the fire-and-forget job creation a tick to run
+    await new Promise<void>((resolve) => setImmediate(resolve));
+
+    // Verify that triggerAutoReindex enqueued a job in the DB
+    const job = getActiveJob(ctx.db);
+    assert.ok(job !== null, 'a reindex job must have been enqueued');
+    assert.equal(job.kind, 'reindex', 'job kind must be reindex');
+  } finally {
+    closeTestContext(ctx);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// 503 — sidecar network failure returns sidecarDown (not sidecarsLoading)
+// ---------------------------------------------------------------------------
+
+test('POST /search: sidecar network failure returns 503 sidecarDown', async () => {
+  const ctx = openTestContext();
+
+  try {
+    // Seed a chunk so emptyIndex and staleIndex checks both pass
+    seedChunkWithVector(ctx.db, 'doc/a.qmd#0', 'doc/a.qmd');
+
+    const app = buildApp(ctx.db, ctx.config);
+
+    // Simulate sidecar being completely unreachable (ECONNREFUSED)
+    const res = await withMockFetch(makeNetworkErrorFetch(), () =>
+      app.request('/search', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(makeSearchBody()),
+      }),
+    );
+
+    assert.equal(res.status, 503);
+    const body = (await res.json()) as Record<string, unknown>;
+    assert.equal(body.error, 'sidecarDown', 'network failure must return sidecarDown, not sidecarsLoading');
   } finally {
     closeTestContext(ctx);
   }

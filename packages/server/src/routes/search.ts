@@ -59,7 +59,7 @@ interface HealthzResponse {
 // Helpers
 // ---------------------------------------------------------------------------
 
-async function safeReadModelsJson(modelsJsonPath: string): Promise<ModelsJson> {
+export async function safeReadModelsJson(modelsJsonPath: string): Promise<ModelsJson> {
   try {
     const text = await readFile(modelsJsonPath, 'utf8');
     return JSON.parse(text) as ModelsJson;
@@ -72,7 +72,7 @@ async function safeReadModelsJson(modelsJsonPath: string): Promise<ModelsJson> {
  * Return true if the embedded index was built with a different model than what
  * models.json currently configures.
  */
-function isStaleIndex(metaMap: Record<string, string>, modelsJson: ModelsJson): boolean {
+export function isStaleIndex(metaMap: Record<string, string>, modelsJson: ModelsJson): boolean {
   const storedId = metaMap['embed_model_id'] ?? null;
   const configId = modelsJson.embed?.id ?? null;
 
@@ -101,18 +101,22 @@ function isStaleIndex(metaMap: Record<string, string>, modelsJson: ModelsJson): 
 
 /**
  * Check sidecar readiness via GET /healthz.
- * Returns true when ready, false when not ready or unreachable.
+ * Returns { ready: boolean; networkError: boolean } where networkError is true
+ * when the sidecar could not be reached at all (vs. returning ready:false).
  */
-async function isSidecarReady(extractorUrl: string, extractTimeoutMs: number = 5000): Promise<boolean> {
+async function checkSidecarHealth(
+  extractorUrl: string,
+  extractTimeoutMs: number = 5000,
+): Promise<{ ready: boolean; networkError: boolean }> {
   try {
     const res = await fetch(`${extractorUrl}/healthz`, {
       signal: AbortSignal.timeout(extractTimeoutMs),
     });
-    if (!res.ok) return false;
+    if (!res.ok) return { ready: false, networkError: false };
     const json = (await res.json()) as HealthzResponse;
-    return json.ready === true;
+    return { ready: json.ready === true, networkError: false };
   } catch {
-    return false;
+    return { ready: false, networkError: true };
   }
 }
 
@@ -246,10 +250,22 @@ export function buildSearchHandler(db: DatabaseHandle, config: ServerConfig) {
       );
     }
 
-    // Sidecar readiness guard (only needed when reranking may be used)
+    // Sidecar readiness guard (only needed when reranking may be used).
+    // Distinguish two failure modes:
+    //   - sidecarsLoading: sidecar is reachable but not yet ready (warming up)
+    //   - sidecarDown: sidecar cannot be reached at all (network/connection error)
     if (!config.lightMode) {
-      const ready = await isSidecarReady(config.extractorUrl, 5000);
+      const { ready, networkError } = await checkSidecarHealth(config.extractorUrl, 5000);
       if (!ready) {
+        if (networkError) {
+          return c.json(
+            {
+              error: 'sidecarDown',
+              message: 'The embedding sidecar is unavailable. Please restart the server.',
+            },
+            503,
+          );
+        }
         return c.json(
           {
             error: 'sidecarsLoading',

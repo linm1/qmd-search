@@ -62,6 +62,7 @@ export function useSearch(): UseSearchReturn {
         if (err instanceof SearchApiError) {
           const codeMessages: Record<string, string> = {
             sidecarsLoading: 'The embedding model is still warming up. Please try again in a moment.',
+            sidecarDown: 'Search service unavailable — please restart the server.',
             emptyIndex: 'The index is empty. Run a reindex to get started.',
             staleIndex: 'The index is outdated (model mismatch). Please reindex.',
             dimMismatch: 'Vector dimension mismatch — please reindex.',

@@ -6,14 +6,15 @@ import { load as loadSqliteVec } from 'sqlite-vec';
 
 import { loadConfig, type ServerConfig } from './config.js';
 import { migrateDatabase, type MigrationResult } from './db/migrate.js';
+import { readMetaMap } from './db/repo.js';
 import { runExtractorCacheGC } from './indexer/gc.js';
 import { startWatcher } from './indexer/watcher.js';
 import { bootPruneQueryLog } from './logging/queryLogger.js';
 import { buildEmbedHandler } from './routes/embed.js';
 import { buildIndexStatusHandler } from './routes/index_status.js';
 import { buildOpenHandler } from './routes/open.js';
-import { buildReindexHandler } from './routes/reindex.js';
-import { buildSearchHandler } from './routes/search.js';
+import { buildReindexHandler, triggerAutoReindex } from './routes/reindex.js';
+import { buildSearchHandler, isStaleIndex, safeReadModelsJson } from './routes/search.js';
 
 export interface ServerBootstrap {
   config: ServerConfig;
@@ -89,6 +90,25 @@ export async function main(env: NodeJS.ProcessEnv = process.env): Promise<void> 
   // GC only reads chunks.file_hash (regular table), so we don't need sqlite-vec.
   const db = new Database(bootstrap.migration.dbPath);
   db.pragma('journal_mode = WAL');
+
+  // ---------------------------------------------------------------------------
+  // Startup fingerprint check — compare current models.json against the model
+  // IDs stored in the index meta table.  Non-blocking: server still starts.
+  // ---------------------------------------------------------------------------
+  const startupModelsJson = await safeReadModelsJson(bootstrap.config.modelsJsonPath);
+  const startupMetaMap = readMetaMap(db);
+  if (isStaleIndex(startupMetaMap, startupModelsJson)) {
+    if (bootstrap.config.autoReindexOnModelChange) {
+      process.stderr.write(
+        'qmd-search: stale index detected — AUTO_REINDEX_ON_MODEL_CHANGE is set, triggering reindex\n',
+      );
+      void triggerAutoReindex(db, bootstrap.config);
+    } else {
+      process.stderr.write(
+        'qmd-search: stale index detected — run reindex or set AUTO_REINDEX_ON_MODEL_CHANGE=true\n',
+      );
+    }
+  }
 
   await runExtractorCacheGC(db, bootstrap.config.extractorCacheDir);
 
