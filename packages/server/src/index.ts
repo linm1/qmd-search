@@ -6,6 +6,7 @@ import { load as loadSqliteVec } from 'sqlite-vec';
 import { loadConfig, type ServerConfig } from './config.js';
 import { migrateDatabase, type MigrationResult } from './db/migrate.js';
 import { runExtractorCacheGC } from './indexer/gc.js';
+import { startWatcher } from './indexer/watcher.js';
 
 export interface ServerBootstrap {
   config: ServerConfig;
@@ -65,6 +66,7 @@ export async function main(env: NodeJS.ProcessEnv = process.env): Promise<void> 
   try {
     db.pragma('journal_mode = WAL');
     await runExtractorCacheGC(db, bootstrap.config.extractorCacheDir);
+    await startWatcher(db, bootstrap.config);
   } finally {
     db.close();
   }
