@@ -1,0 +1,84 @@
+@import "tailwindcss";
+
+/* ──────────────────────────────────────────────────────────
+   Design tokens — PRD M6 theme
+   ────────────────────────────────────────────────────────── */
+@theme {
+  /* Brand colours */
+  --color-surface: oklch(0.98 0 0);
+  --color-surface-alt: oklch(0.96 0 0);
+  --color-border: oklch(0.88 0 0);
+  --color-text: oklch(0.15 0 0);
+  --color-text-muted: oklch(0.45 0 0);
+  --color-accent: oklch(0.55 0.2 250);
+  --color-accent-hover: oklch(0.48 0.22 250);
+  --color-danger: oklch(0.55 0.2 25);
+  --color-warning: oklch(0.65 0.18 65);
+  --color-success: oklch(0.55 0.18 155);
+
+  /* Pill variants */
+  --color-pill-ready-bg: oklch(0.9 0.08 155);
+  --color-pill-ready-text: oklch(0.35 0.15 155);
+  --color-pill-loading-bg: oklch(0.92 0.06 65);
+  --color-pill-loading-text: oklch(0.4 0.14 65);
+  --color-pill-error-bg: oklch(0.93 0.06 25);
+  --color-pill-error-text: oklch(0.4 0.14 25);
+
+  /* Topbar */
+  --color-topbar-bg: oklch(0.12 0 0);
+  --color-topbar-text: oklch(0.95 0 0);
+
+  /* Layout */
+  --spacing-topbar: 3rem;
+  --radius-card: 0.5rem;
+
+  /* Typography */
+  --font-family-sans: ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-family-mono: ui-monospace, "Cascadia Code", "Fira Code", monospace;
+}
+
+/* ──────────────────────────────────────────────────────────
+   Base resets
+   ────────────────────────────────────────────────────────── */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  height: 100%;
+  font-family: var(--font-family-sans);
+  color: var(--color-text);
+  background: var(--color-surface);
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  min-height: 100%;
+  margin: 0;
+  line-height: 1.5;
+}
+
+/* ──────────────────────────────────────────────────────────
+   Scrollbar polish (Webkit)
+   ────────────────────────────────────────────────────────── */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--color-border);
+  border-radius: 9999px;
+}
+
+/* ──────────────────────────────────────────────────────────
+   Focus ring
+   ────────────────────────────────────────────────────────── */
+:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
