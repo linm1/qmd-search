@@ -21,7 +21,7 @@ import { useState } from 'react';
 import type { ScoredChunk } from '@qmd-search/core';
 
 import { postOpenFile, SearchApiError } from '../lib/api';
-import { useChatStore, selectChunks, selectSearchStatus } from '../store/chat';
+import { useChatStore, selectChunks, selectSearchStatus, selectHistory, selectGenerationStatus } from '../store/chat';
 
 // ---------------------------------------------------------------------------
 // Sub-component: single source card
@@ -30,9 +30,10 @@ import { useChatStore, selectChunks, selectSearchStatus } from '../store/chat';
 interface SourceCardProps {
   rank: number;
   chunk: ScoredChunk;
+  cited: boolean | null;
 }
 
-function SourceCard({ rank, chunk }: SourceCardProps) {
+function SourceCard({ rank, chunk, cited }: SourceCardProps) {
   const [expanded, setExpanded] = useState(false);
   const [opening, setOpening] = useState(false);
   const [openError, setOpenError] = useState<string | null>(null);
@@ -86,10 +87,15 @@ function SourceCard({ rank, chunk }: SourceCardProps) {
           <p className="truncate text-xs text-(--color-text-muted)">{heading}</p>
         </div>
 
-        {/* Cited placeholder */}
-        {chunk.cited === true && (
+        {/* Cited state (null = generation not done yet) */}
+        {cited === true && (
           <span className="shrink-0 rounded-full bg-(--color-accent)/10 px-1.5 py-0.5 text-[10px] font-medium text-(--color-accent)">
             cited
+          </span>
+        )}
+        {cited === false && (
+          <span className="shrink-0 rounded-full bg-(--color-surface-alt) px-1.5 py-0.5 text-[10px] font-medium text-(--color-text-muted)">
+            uncited
           </span>
         )}
 
@@ -180,6 +186,15 @@ function SourceCard({ rank, chunk }: SourceCardProps) {
 export function SourceSidebar() {
   const chunks = useChatStore(selectChunks);
   const searchStatus = useChatStore(selectSearchStatus);
+  const history = useChatStore(selectHistory);
+  const generationStatus = useChatStore(selectGenerationStatus);
+
+  // Derive cited set from latest history turn once generation is done
+  const latestTurn = history[0] ?? null;
+  const citedChunkIds =
+    generationStatus === 'done' && latestTurn !== null
+      ? latestTurn.citedChunkIds
+      : null;
 
   if (searchStatus === 'searching') {
     return (
@@ -220,9 +235,12 @@ export function SourceSidebar() {
       <p className="text-xs font-medium text-(--color-text-muted) mb-1">
         {chunks.length} source{chunks.length !== 1 ? 's' : ''}
       </p>
-      {chunks.map((chunk, i) => (
-        <SourceCard key={chunk.id} rank={i + 1} chunk={chunk} />
-      ))}
+      {chunks.map((chunk, i) => {
+        // cited: true if cited, false if generation done but uncited, null if not yet determined
+        const cited =
+          citedChunkIds !== null ? citedChunkIds.has(chunk.id) : null;
+        return <SourceCard key={chunk.id} rank={i + 1} chunk={chunk} cited={cited} />;
+      })}
     </aside>
   );
 }

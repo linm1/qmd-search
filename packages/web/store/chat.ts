@@ -29,13 +29,19 @@ export type ReadinessState =
 // History turn
 // ---------------------------------------------------------------------------
 
+export type GenerationStatus = 'idle' | 'generating' | 'done' | 'error';
+
 export interface HistoryTurn {
   readonly id: string;
   readonly query: string;
   readonly chunks: readonly ScoredChunk[];
-  /** Placeholder for M7 generated answer text. */
+  /** Streaming / completed answer text. */
   readonly answer: string | null;
   readonly timingMs: number;
+  /** IDs of chunks that were cited in the generated answer. */
+  readonly citedChunkIds: ReadonlySet<string>;
+  /** Whether the answer has a low grounding ratio. */
+  readonly lowGrounding: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -73,6 +79,12 @@ export interface ChatState {
 
   // No-WebGPU banner
   webGpuUnavailable: boolean;
+
+  // Generation state (M7)
+  generationStatus: GenerationStatus;
+  generationError: string | null;
+  /** Accumulated streamed answer text for the in-flight turn. */
+  streamingAnswer: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -97,6 +109,17 @@ export interface ChatActions {
 
   setFailedFilesOpen(open: boolean): void;
   setWebGpuUnavailable(unavailable: boolean): void;
+
+  // M7 generation actions
+  setGenerating(): void;
+  appendStreamToken(token: string): void;
+  setAnswer(
+    turnId: string,
+    answer: string,
+    citedChunkIds: ReadonlySet<string>,
+    lowGrounding: boolean,
+  ): void;
+  setGenerationError(message: string): void;
 
   dismissHistory(id: string): void;
   clearHistory(): void;
@@ -136,6 +159,9 @@ const INITIAL_STATE: ChatState = {
   failedFilesOpen: false,
   activeJob: null,
   webGpuUnavailable: false,
+  generationStatus: 'idle',
+  generationError: null,
+  streamingAnswer: '',
 };
 
 // ---------------------------------------------------------------------------
@@ -169,6 +195,8 @@ export const useChatStore = create<ChatState & ChatActions>()((set, get) => ({
       chunks,
       answer: null,
       timingMs,
+      citedChunkIds: new Set(),
+      lowGrounding: false,
     };
     set({
       searchStatus: 'idle',
@@ -176,6 +204,10 @@ export const useChatStore = create<ChatState & ChatActions>()((set, get) => ({
       chunks,
       rerankUsed,
       history: [turn, ...history],
+      // Reset generation state for fresh turn
+      generationStatus: 'idle',
+      generationError: null,
+      streamingAnswer: '',
     });
   },
 
@@ -201,6 +233,30 @@ export const useChatStore = create<ChatState & ChatActions>()((set, get) => ({
 
   setWebGpuUnavailable(unavailable) {
     set({ webGpuUnavailable: unavailable });
+  },
+
+  setGenerating() {
+    set({ generationStatus: 'generating', generationError: null, streamingAnswer: '' });
+  },
+
+  appendStreamToken(token) {
+    set((s) => ({ streamingAnswer: s.streamingAnswer + token }));
+  },
+
+  setAnswer(turnId, answer, citedChunkIds, lowGrounding) {
+    set((s) => ({
+      generationStatus: 'done',
+      streamingAnswer: '',
+      history: s.history.map((t) =>
+        t.id === turnId
+          ? { ...t, answer, citedChunkIds, lowGrounding }
+          : t,
+      ),
+    }));
+  },
+
+  setGenerationError(message) {
+    set({ generationStatus: 'error', generationError: message });
   },
 
   dismissHistory(id) {
@@ -230,6 +286,9 @@ export const selectDistinctValues = (s: ChatState) => s.distinctValues;
 export const selectActiveJob = (s: ChatState) => s.activeJob;
 export const selectFailedFilesOpen = (s: ChatState) => s.failedFilesOpen;
 export const selectWebGpuUnavailable = (s: ChatState) => s.webGpuUnavailable;
+export const selectGenerationStatus = (s: ChatState) => s.generationStatus;
+export const selectGenerationError = (s: ChatState) => s.generationError;
+export const selectStreamingAnswer = (s: ChatState) => s.streamingAnswer;
 
 // Re-export for external use
 export type { RecentFailure };

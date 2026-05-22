@@ -8,6 +8,7 @@ import { loadConfig, type ServerConfig } from './config.js';
 import { migrateDatabase, type MigrationResult } from './db/migrate.js';
 import { runExtractorCacheGC } from './indexer/gc.js';
 import { startWatcher } from './indexer/watcher.js';
+import { buildEmbedHandler } from './routes/embed.js';
 import { buildIndexStatusHandler } from './routes/index_status.js';
 import { buildReindexHandler } from './routes/reindex.js';
 import { buildSearchHandler } from './routes/search.js';
@@ -45,6 +46,7 @@ export function buildApp(
   app.get('/index/status', buildIndexStatusHandler(db, config));
   app.post('/reindex', buildReindexHandler(db, config));
   app.post('/search', buildSearchHandler(db, config));
+  app.post('/embed', buildEmbedHandler(config));
 
   return app;
 }
