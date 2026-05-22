@@ -58,7 +58,7 @@ export interface SidecarExtractResult {
  * Send a file to the Python sidecar's /extract endpoint and return the
  * resulting markdown text plus any metadata the sidecar supplies.
  */
-export async function extractViaSidecar(
+async function extractViaSidecar(
   filePath: string,
   hash: string,
   extractorUrl: string,
@@ -100,6 +100,7 @@ export async function extractViaSidecar(
  *  5. Embed in batches of 16, each batch in its own SQLite transaction.
  *  6. On sidecar/embed failure: write failed_files row, rethrow.
  *  7. Update job progress row when jobId is supplied.
+ * @returns Number of chunks inserted for this file.
  */
 export async function indexFile(
   db: DatabaseHandle,
@@ -108,14 +109,14 @@ export async function indexFile(
   mtime: number,
   config: ServerConfig,
   jobId?: string,
-): Promise<void> {
+): Promise<number> {
   // ---- 1. Hash check -------------------------------------------------------
   const hash = await computeFileHash(filePath);
 
   // Use relPath for DB lookups — that is the key stored in the chunks table.
   if (isFileUnchanged(db, relPath, hash)) {
     // File has not changed — nothing to do.
-    return;
+    return 0;
   }
 
   // ---- 2. Route by extension -----------------------------------------------
@@ -136,7 +137,7 @@ export async function indexFile(
     }
   } else {
     // Unknown extension — skip silently.
-    return;
+    return 0;
   }
 
   // ---- 3. Chunk the content ------------------------------------------------
@@ -157,7 +158,7 @@ export async function indexFile(
   deleteChunksByFilePath(db, relPath);
 
   // ---- 5. Embed in batches of 16, one transaction per batch ----------------
-  let totalInserted = 0;
+  let chunksThisFile = 0;
 
   for (let start = 0; start < chunksWithMeta.length; start += EMBED_BATCH_SIZE) {
     const batchChunks = chunksWithMeta.slice(start, start + EMBED_BATCH_SIZE);
@@ -180,15 +181,18 @@ export async function indexFile(
       throw err;
     }
 
-    totalInserted += batchChunks.length;
+    chunksThisFile += batchChunks.length;
   }
 
   // ---- 6. Update job progress ----------------------------------------------
+  // Note: totalChunks is per-file only; callers must accumulate across files.
   if (jobId !== undefined) {
     updateJobProgress(db, jobId, {
       doneFiles: undefined, // caller increments this
       currentFile: relPath,
-      totalChunks: totalInserted,
+      totalChunks: chunksThisFile,
     });
   }
+
+  return chunksThisFile;
 }

@@ -237,8 +237,9 @@ export function insertChunk(db: DatabaseHandle, chunk: Chunk): void {
  * Insert a vector row into `chunks_vec`.  The rowid must match the rowid of
  * the corresponding chunk row; we derive it by looking up the chunk's rowid.
  *
- * TODO(M4.2): eliminate this extra SELECT by returning `lastInsertRowid` from
- * `insertChunk` once M4.2 is written.
+ * Note: We query the rowid after inserting the chunk rather than returning it
+ * from insertChunk. This is a simple and maintainable approach that works well
+ * given the batching pattern used in batchInsertChunksAndVectors.
  */
 export function insertVector(db: DatabaseHandle, chunkId: string, embedding: number[]): void {
   const row = db

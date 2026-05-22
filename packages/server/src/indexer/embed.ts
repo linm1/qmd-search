@@ -28,5 +28,11 @@ export async function embedBatch(texts: string[], extractorUrl: string): Promise
     throw new Error(`embedBatch: unexpected response shape from ${url} — missing 'vectors' array`);
   }
 
+  if (json.vectors.length !== texts.length) {
+    throw new Error(
+      `embedBatch: expected ${texts.length} vectors, got ${json.vectors.length} from ${url}`,
+    );
+  }
+
   return json.vectors;
 }
