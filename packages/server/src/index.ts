@@ -10,6 +10,7 @@ import { runExtractorCacheGC } from './indexer/gc.js';
 import { startWatcher } from './indexer/watcher.js';
 import { buildIndexStatusHandler } from './routes/index_status.js';
 import { buildReindexHandler } from './routes/reindex.js';
+import { buildSearchHandler } from './routes/search.js';
 
 export interface ServerBootstrap {
   config: ServerConfig;
@@ -43,6 +44,7 @@ export function buildApp(
 
   app.get('/index/status', buildIndexStatusHandler(db, config));
   app.post('/reindex', buildReindexHandler(db, config));
+  app.post('/search', buildSearchHandler(db, config));
 
   return app;
 }
