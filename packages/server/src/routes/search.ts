@@ -32,7 +32,7 @@ import type { SearchRequest, SearchResponse, ScoredChunk } from '@qmd-search/cor
 
 import type { ServerConfig } from '../config.js';
 import { getChunksByIds, getStatusCounts, readMetaMap, type DatabaseHandle } from '../db/repo.js';
-import { bm25Search } from '../search/bm25.js';
+import { bm25Search, type SearchHit } from '../search/bm25.js';
 import { denseSearch } from '../search/dense.js';
 import { diversify } from '../search/diversify.js';
 import { buildFilterClause } from '../search/filters.js';
@@ -102,9 +102,11 @@ function isStaleIndex(metaMap: Record<string, string>, modelsJson: ModelsJson): 
  * Check sidecar readiness via GET /healthz.
  * Returns true when ready, false when not ready or unreachable.
  */
-async function isSidecarReady(extractorUrl: string): Promise<boolean> {
+async function isSidecarReady(extractorUrl: string, extractTimeoutMs: number = 5000): Promise<boolean> {
   try {
-    const res = await fetch(`${extractorUrl}/healthz`);
+    const res = await fetch(`${extractorUrl}/healthz`, {
+      signal: AbortSignal.timeout(extractTimeoutMs),
+    });
     if (!res.ok) return false;
     const json = (await res.json()) as HealthzResponse;
     return json.ready === true;
@@ -222,7 +224,7 @@ export function buildSearchHandler(db: DatabaseHandle, config: ServerConfig) {
 
     // Sidecar readiness guard (only needed when reranking may be used)
     if (!config.lightMode) {
-      const ready = await isSidecarReady(config.extractorUrl);
+      const ready = await isSidecarReady(config.extractorUrl, 5000);
       if (!ready) {
         return c.json({ error: 'sidecarsLoading' }, 503);
       }
@@ -239,7 +241,12 @@ export function buildSearchHandler(db: DatabaseHandle, config: ServerConfig) {
     // -----------------------------------------------------------------------
 
     const bm25Start = Date.now();
-    let bm25Hits = bm25Search(db, query, filterClause, filterParams, SEARCH_TOP_K);
+    let bm25Hits: SearchHit[] = [];
+    try {
+      bm25Hits = bm25Search(db, query, filterClause, filterParams, SEARCH_TOP_K);
+    } catch {
+      // FTS5 parse error on malformed query — degrade to dense-only
+    }
     const bm25Ms = Date.now() - bm25Start;
 
     const denseStart = Date.now();
@@ -294,6 +301,7 @@ export function buildSearchHandler(db: DatabaseHandle, config: ServerConfig) {
           chunks as (ScoredChunk & { text: string })[],
           query,
           config.extractorUrl,
+          5000,
         );
         rerankUsed = true;
       } catch {

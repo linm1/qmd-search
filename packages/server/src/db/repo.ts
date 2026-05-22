@@ -555,12 +555,12 @@ export function getChunksByIds(db: DatabaseHandle, ids: string[]): Chunk[] {
     chunkIndex: row.chunk_index,
     type: row.type as Chunk['type'],
     lang: row.lang as Chunk['lang'],
-    headingPath: JSON.parse(row.heading_path) as string[],
+    headingPath: (() => { try { return JSON.parse(row.heading_path) as string[]; } catch { return []; } })(),
     docTitle: row.doc_title,
     text: row.text,
     embedText: row.embed_text,
     tokenCount: row.token_count,
-    meta: JSON.parse(row.meta_json) as Record<string, unknown>,
+    meta: (() => { try { return JSON.parse(row.meta_json) as Record<string, unknown>; } catch { return {}; } })(),
   }));
 }
 

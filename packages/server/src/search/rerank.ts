@@ -33,12 +33,14 @@ interface RerankResponse {
  * @param chunks      - Up to 20 ScoredChunk objects (must have .text)
  * @param query       - The search query string
  * @param extractorUrl - Base URL of the extractor/rerank sidecar
+ * @param timeoutMs   - Timeout for the rerank request in milliseconds (default 5000)
  * @returns New array sorted by rerankScore DESC, with rerankScore populated
  */
 export async function rerankChunks(
   chunks: (ScoredChunk & { text: string })[],
   query: string,
   extractorUrl: string,
+  timeoutMs: number = 5000,
 ): Promise<ScoredChunk[]> {
   if (chunks.length === 0) return [];
 
@@ -50,6 +52,7 @@ export async function rerankChunks(
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ query, candidates }),
+      signal: AbortSignal.timeout(timeoutMs),
     });
 
     if (!res.ok) throw new Error(`/rerank returned ${res.status}`);
