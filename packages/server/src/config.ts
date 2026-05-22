@@ -1,4 +1,4 @@
-import { resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const LOG_LEVELS = ['debug', 'info', 'warn', 'error'] as const;
@@ -18,6 +18,7 @@ export interface ServerConfig {
   logLevel: LogLevel;
   modelsJsonPath: string;
   schemaVersion: string;
+  extractorCacheDir: string;
 }
 
 const DEFAULT_MODELS_JSON_PATH = fileURLToPath(new URL('../../../models.json', import.meta.url));
@@ -77,9 +78,11 @@ function resolveRequiredPath(rawValue: string | undefined, label: string): strin
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
+  const dbPath = resolveFromCwd(env.DB_PATH, './qmd-search.db');
+
   return {
     corpusRoot: resolveRequiredPath(env.CORPUS_ROOT, 'CORPUS_ROOT'),
-    dbPath: resolveFromCwd(env.DB_PATH, './qmd-search.db'),
+    dbPath,
     port: parseInteger(env.PORT, 7332, 'PORT'),
     extractorUrl: env.EXTRACTOR_URL ?? 'http://127.0.0.1:7333',
     lightMode: parseBoolean(env.LIGHT_MODE, false),
@@ -90,5 +93,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     logLevel: parseLogLevel(env.LOG_LEVEL),
     modelsJsonPath: resolveFromCwd(env.MODELS_JSON, DEFAULT_MODELS_JSON_PATH),
     schemaVersion: env.SCHEMA_VERSION ?? '1',
+    extractorCacheDir: resolve(dirname(dbPath), 'extractor-cache'),
   };
 }

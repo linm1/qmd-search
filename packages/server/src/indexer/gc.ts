@@ -89,7 +89,13 @@ export async function runExtractorCacheGC(db: DatabaseHandle, cacheDir: string):
   // from an interrupted run we simply overwrite it and run the full sweep.
   await writeFile(markerPath, String(Date.now()), 'utf8');
 
-  const knownHashes = loadKnownHashes(db);
+  let knownHashes: Set<string>;
+  try {
+    knownHashes = loadKnownHashes(db);
+  } catch (err) {
+    throw new Error(`GC: failed to read known hashes from chunks table (run migrations first): ${err}`);
+  }
+
   const cacheFiles = await collectCacheFiles(cacheDir);
 
   const deletions: Promise<void>[] = [];

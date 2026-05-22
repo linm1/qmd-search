@@ -1,4 +1,3 @@
-import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import Database from 'better-sqlite3';
@@ -27,13 +26,6 @@ export function bootstrapServer(env: NodeJS.ProcessEnv = process.env): ServerBoo
   };
 }
 
-/**
- * Derive the extractor-cache directory from the DB path.
- * Matches `EXTRACTOR_CACHE_DIR = path.join(path.dirname(DB_PATH), 'extractor-cache')`.
- */
-function extractorCacheDir(dbPath: string): string {
-  return join(dirname(dbPath), 'extractor-cache');
-}
 
 function isMainModule(metaUrl: string): boolean {
   const entryPoint = process.argv[1];
@@ -67,12 +59,12 @@ export async function main(env: NodeJS.ProcessEnv = process.env): Promise<void> 
 
   // Run extractor-cache GC after migrations, before the server starts serving.
   // We open a separate short-lived DB handle for the GC sweep.
+  // GC only reads chunks.file_hash (regular table), so we don't need sqlite-vec.
   const db = new Database(bootstrap.migration.dbPath);
 
   try {
-    loadSqliteVec(db);
     db.pragma('journal_mode = WAL');
-    await runExtractorCacheGC(db, extractorCacheDir(bootstrap.migration.dbPath));
+    await runExtractorCacheGC(db, bootstrap.config.extractorCacheDir);
   } finally {
     db.close();
   }
