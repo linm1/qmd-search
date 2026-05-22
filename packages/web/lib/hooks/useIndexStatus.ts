@@ -79,26 +79,5 @@ export function useIndexStatus(): void {
         timerRef.current = null;
       }
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  // When a job becomes active, re-trigger faster polling by resetting the timer
-  useEffect(() => {
-    if (timerRef.current !== null) {
-      clearTimeout(timerRef.current);
-      timerRef.current = null;
-    }
-
-    const delay = activeJob !== null ? POLL_INTERVAL_MS : IDLE_INTERVAL_MS;
-    timerRef.current = setTimeout(async () => {
-      await poll();
-    }, delay);
-
-    return () => {
-      if (timerRef.current !== null) {
-        clearTimeout(timerRef.current);
-        timerRef.current = null;
-      }
-    };
-  }, [activeJob, poll]);
+  }, [poll, activeJob]);
 }

@@ -93,7 +93,7 @@ export function QueryBox() {
         <button
           type="button"
           onClick={handleSubmit}
-          disabled={isSearching}
+          disabled={isSearching || history.length === 0}
           title={history.length === 0 ? 'No history yet' : 'Submit (Enter)'}
           className="mb-2 mr-2 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-(--color-accent) text-white hover:bg-(--color-accent-hover) disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
           aria-label="Submit search"
