@@ -14,6 +14,8 @@ export interface ServerConfig {
   extractTimeoutMs: number;
   rerankDtype: string;
   logQueries: boolean;
+  /** Absolute path to the query log file (queries.jsonl). */
+  queryLogPath: string;
   autoReindexOnModelChange: boolean;
   logLevel: LogLevel;
   modelsJsonPath: string;
@@ -79,6 +81,8 @@ function resolveRequiredPath(rawValue: string | undefined, label: string): strin
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
   const dbPath = resolveFromCwd(env.DB_PATH, './qmd-search.db');
+  const dbDir = dirname(dbPath);
+  const defaultQueryLogPath = resolve(dbDir, 'queries.jsonl');
 
   return {
     corpusRoot: resolveRequiredPath(env.CORPUS_ROOT, 'CORPUS_ROOT'),
@@ -89,6 +93,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     extractTimeoutMs: parseInteger(env.EXTRACT_TIMEOUT_MS, 120000, 'EXTRACT_TIMEOUT_MS'),
     rerankDtype: env.RERANK_DTYPE ?? 'fp16',
     logQueries: parseBoolean(env.LOG_QUERIES, false),
+    queryLogPath: resolveFromCwd(env.QUERY_LOG_PATH, defaultQueryLogPath),
     autoReindexOnModelChange: parseBoolean(env.AUTO_REINDEX_ON_MODEL_CHANGE, false),
     logLevel: parseLogLevel(env.LOG_LEVEL),
     modelsJsonPath: resolveFromCwd(env.MODELS_JSON, DEFAULT_MODELS_JSON_PATH),

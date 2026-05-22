@@ -95,6 +95,7 @@ function openTestContext(options: { seedMeta?: boolean } = {}): TestContext {
     extractTimeoutMs: 5000,
     rerankDtype: 'fp16',
     logQueries: false,
+    queryLogPath: join(tempDir, 'queries.jsonl'),
     autoReindexOnModelChange: false,
     logLevel: 'info',
     modelsJsonPath,

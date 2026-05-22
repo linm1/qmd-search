@@ -167,6 +167,41 @@ async function runFullReindex(
 }
 
 // ---------------------------------------------------------------------------
+// Auto-reindex (called by search route on stale-index + AUTO_REINDEX_ON_MODEL_CHANGE)
+// ---------------------------------------------------------------------------
+
+/**
+ * Fire-and-forget reindex triggered programmatically (e.g. on model mismatch).
+ * Idempotent: skips if a job is already active.
+ */
+export async function triggerAutoReindex(
+  db: DatabaseHandle,
+  config: ServerConfig,
+): Promise<void> {
+  const existing = getActiveJob(db);
+  if (existing !== null) return;
+
+  const jobId = randomUUID();
+  const now = Date.now();
+
+  const job: Job = {
+    id: jobId,
+    kind: 'reindex',
+    status: 'queued',
+    totalFiles: 0,
+    doneFiles: 0,
+    totalChunks: 0,
+    currentFile: null,
+    error: null,
+    startedAt: now,
+    finishedAt: null,
+  };
+
+  upsertJob(db, job);
+  void runFullReindex(db, config, jobId);
+}
+
+// ---------------------------------------------------------------------------
 // Handler factory
 // ---------------------------------------------------------------------------
 

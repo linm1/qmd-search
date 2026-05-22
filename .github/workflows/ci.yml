@@ -9,6 +9,9 @@ permissions:
   contents: read
 
 jobs:
+  # ---------------------------------------------------------------------------
+  # Baseline: typecheck + tests (blocking — must pass before merge)
+  # ---------------------------------------------------------------------------
   baseline:
     name: Baseline Checks
     runs-on: ubuntu-latest
@@ -37,8 +40,63 @@ jobs:
       - name: Run workspace typecheck
         run: pnpm typecheck
 
-      - name: Run workspace tests
+      - name: Run workspace tests (server + web + core)
         run: pnpm test
 
       - name: Run extractor compile smoke check
         run: uv run --project packages/extractor python -m compileall packages/extractor/src
+
+  # ---------------------------------------------------------------------------
+  # Eval: retrieval quality metrics (non-blocking — informational only)
+  # Drift in eval scores surfaces as a visible annotation on the PR but
+  # does not block merge.  Reviewers inspect the output artifact.
+  # ---------------------------------------------------------------------------
+  eval:
+    name: Eval Metrics (non-blocking)
+    runs-on: ubuntu-latest
+    # This job never blocks merge — failures or regressions are informational.
+    continue-on-error: true
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          uv-version: 0.10.9
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run eval suite
+        id: eval
+        run: pnpm eval 2>&1 | tee eval-output.txt
+        # Never fail the job due to eval score drift
+        continue-on-error: true
+
+      - name: Upload eval output
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-output
+          path: eval-output.txt
+          # Keep for 30 days to allow comparison across PRs
+          retention-days: 30
+
+      - name: Print eval summary
+        run: |
+          echo "### Eval Metrics" >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          cat eval-output.txt >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "_Eval drift does not block merge — review scores for regression._" >> $GITHUB_STEP_SUMMARY

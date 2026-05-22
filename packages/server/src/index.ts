@@ -8,8 +8,10 @@ import { loadConfig, type ServerConfig } from './config.js';
 import { migrateDatabase, type MigrationResult } from './db/migrate.js';
 import { runExtractorCacheGC } from './indexer/gc.js';
 import { startWatcher } from './indexer/watcher.js';
+import { bootPruneQueryLog } from './logging/queryLogger.js';
 import { buildEmbedHandler } from './routes/embed.js';
 import { buildIndexStatusHandler } from './routes/index_status.js';
+import { buildOpenHandler } from './routes/open.js';
 import { buildReindexHandler } from './routes/reindex.js';
 import { buildSearchHandler } from './routes/search.js';
 
@@ -47,6 +49,7 @@ export function buildApp(
   app.post('/reindex', buildReindexHandler(db, config));
   app.post('/search', buildSearchHandler(db, config));
   app.post('/embed', buildEmbedHandler(config));
+  app.post('/open', buildOpenHandler(config));
 
   return app;
 }
@@ -88,6 +91,12 @@ export async function main(env: NodeJS.ProcessEnv = process.env): Promise<void> 
   db.pragma('journal_mode = WAL');
 
   await runExtractorCacheGC(db, bootstrap.config.extractorCacheDir);
+
+  // Prune query log entries older than 30 days at boot (no-op when disabled)
+  if (bootstrap.config.logQueries) {
+    await bootPruneQueryLog(bootstrap.config.queryLogPath);
+  }
+
   const watcher = await startWatcher(db, bootstrap.config);
 
   process.stdout.write(`${formatBootstrapSummary(bootstrap)}\n`);

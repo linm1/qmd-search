@@ -45,6 +45,7 @@ function makeConfig(corpusRoot: string, overrides: Partial<ServerConfig> = {}): 
     extractTimeoutMs: 5000,
     rerankDtype: 'fp16',
     logQueries: false,
+    queryLogPath: join(corpusRoot, 'queries.jsonl'),
     autoReindexOnModelChange: false,
     logLevel: 'info',
     modelsJsonPath: '/tmp/models.json',

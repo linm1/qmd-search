@@ -56,10 +56,12 @@ function makeConfig(overrides: Partial<ServerConfig> = {}): ServerConfig {
     extractTimeoutMs: 5000,
     rerankDtype: 'fp16',
     logQueries: false,
+    queryLogPath: '/tmp/queries.jsonl',
     autoReindexOnModelChange: false,
     logLevel: 'info',
     modelsJsonPath: '/tmp/models.json',
     schemaVersion: '1',
+    extractorCacheDir: '/tmp/extractor-cache',
     ...overrides,
   };
 }

@@ -120,9 +120,8 @@ async function apiFetch<T>(
  * POST /search
  *
  * Encodes queryVector inline.  The caller must embed the query text before
- * calling this function (M7 responsibility); for M6 search-only mode the
- * vector is omitted and the server will respond with a 400 that the UI
- * surfaces as an "embedding unavailable" notice.
+ * calling this function before invoking this wrapper; if the vector is absent
+ * the server will respond with a 400 that the UI surfaces as an error notice.
  *
  * When queryVector is provided the full pipeline runs.
  */
@@ -155,9 +154,9 @@ export async function postReindex(): Promise<void> {
 /**
  * POST /open — ask the server to open a file path in the host OS.
  *
- * The server route is not yet implemented as of M6; this wrapper is ready
- * for when it lands.  If the route returns 404 the error is surfaced to the
- * caller as a SearchApiError with code "httpError".
+ * The server validates that the path is inside the corpus root and that the
+ * request comes from loopback.  If the route returns 404 or 403 the error is
+ * surfaced to the caller as a SearchApiError.
  */
 export async function postOpenFile(filePath: string): Promise<void> {
   await apiFetch<unknown>('/open', {
@@ -169,8 +168,8 @@ export async function postOpenFile(filePath: string): Promise<void> {
 /**
  * POST /embed — ask the Python sidecar to embed a single text string.
  *
- * Used to obtain a query vector during M7 generation.  In M6 the UI calls
- * this lazily so the sidecar warm-up happens on first submit.
+ * Used to obtain a query vector before each search.  Called lazily so the
+ * sidecar warm-up happens on first submit.
  */
 export async function fetchEmbed(text: string): Promise<EmbedResponse> {
   return apiFetch<EmbedResponse>('/embed', {

@@ -7,7 +7,7 @@
  *   - File path (truncated)
  *   - Heading breadcrumb
  *   - Score + timing breakdown (collapsed by default)
- *   - Cited state placeholder (for M7)
+ *   - Cited state (populated after generation completes)
  *   - Open-file button
  *
  * Uses a minimal POST /open wrapper; gracefully degrades if the route is

@@ -31,7 +31,8 @@ import type { Context } from 'hono';
 import type { SearchRequest, SearchResponse, ScoredChunk } from '@qmd-search/core';
 
 import type { ServerConfig } from '../config.js';
-import { getChunksByIds, getStatusCounts, readMetaMap, type DatabaseHandle } from '../db/repo.js';
+import { getChunksByIds, getStatusCounts, readMetaMap, getActiveJob, type DatabaseHandle } from '../db/repo.js';
+import { appendQueryLog } from '../logging/queryLogger.js';
 import { bm25Search, type SearchHit } from '../search/bm25.js';
 import { denseSearch } from '../search/dense.js';
 import { diversify } from '../search/diversify.js';
@@ -211,22 +212,51 @@ export function buildSearchHandler(db: DatabaseHandle, config: ServerConfig) {
     const metaMap = readMetaMap(db);
     const counts = getStatusCounts(db);
 
-    // Stale-index guard — must come before emptyIndex so the user knows to reindex
+    // Stale-index guard — must come before emptyIndex so the user knows to reindex.
+    // If AUTO_REINDEX_ON_MODEL_CHANGE is set and no job is already running, trigger
+    // one automatically; then block until it completes (return staleIndex meanwhile).
     const modelsJson = await safeReadModelsJson(config.modelsJsonPath);
     if (isStaleIndex(metaMap, modelsJson)) {
-      return c.json({ error: 'staleIndex' }, 503);
+      if (config.autoReindexOnModelChange) {
+        const existingJob = getActiveJob(db);
+        if (existingJob === null) {
+          // Trigger auto-reindex by calling the reindex handler logic inline.
+          // We import lazily to avoid circular dependency.
+          const { triggerAutoReindex } = await import('./reindex.js');
+          void triggerAutoReindex(db, config);
+        }
+      }
+      return c.json(
+        {
+          error: 'staleIndex',
+          message: 'The search index was built with a different embedding model. Please reindex.',
+        },
+        503,
+      );
     }
 
     // Empty index guard
     if (counts.totalChunks === 0) {
-      return c.json({ error: 'emptyIndex' }, 503);
+      return c.json(
+        {
+          error: 'emptyIndex',
+          message: 'No documents have been indexed yet. Trigger a reindex first.',
+        },
+        503,
+      );
     }
 
     // Sidecar readiness guard (only needed when reranking may be used)
     if (!config.lightMode) {
       const ready = await isSidecarReady(config.extractorUrl, 5000);
       if (!ready) {
-        return c.json({ error: 'sidecarsLoading' }, 503);
+        return c.json(
+          {
+            error: 'sidecarsLoading',
+            message: 'The embedding sidecar is warming up. Please retry in a few seconds.',
+          },
+          503,
+        );
       }
     }
 
@@ -342,6 +372,15 @@ export function buildSearchHandler(db: DatabaseHandle, config: ServerConfig) {
         total: Date.now() - totalStart,
       },
     };
+
+    // -----------------------------------------------------------------------
+    // Step 10 — Query logging (fire-and-forget; failures are silenced)
+    // -----------------------------------------------------------------------
+
+    if (config.logQueries) {
+      const paths = chunks.map((ch) => ch.filePath);
+      void appendQueryLog(config.queryLogPath, query, paths);
+    }
 
     return c.json(response);
   };
