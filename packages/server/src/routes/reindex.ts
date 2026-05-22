@@ -15,6 +15,7 @@ import type { Context } from 'hono';
 
 import type { ServerConfig } from '../config.js';
 import {
+  getActiveJob,
   updateJobProgress,
   upsertJob,
   withTransaction,
@@ -153,11 +154,15 @@ async function runFullReindex(
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : String(err);
 
-    updateJobProgress(db, jobId, {
-      status: 'failed',
-      error: message,
-      finishedAt: Date.now(),
-    });
+    try {
+      updateJobProgress(db, jobId, {
+        status: 'failed',
+        error: message,
+        finishedAt: Date.now(),
+      });
+    } catch {
+      // Job row may have been removed; nothing more we can do.
+    }
   }
 }
 
@@ -167,7 +172,7 @@ async function runFullReindex(
 
 interface ReindexBody {
   confirm?: unknown;
-  retryFailed?: unknown;
+  _retryFailed?: unknown;
 }
 
 /**
@@ -188,6 +193,11 @@ export function buildReindexHandler(db: DatabaseHandle, config: ServerConfig) {
         { error: 'Request body must include { "confirm": true } to trigger a reindex' },
         400,
       );
+    }
+
+    const existing = getActiveJob(db);
+    if (existing !== null) {
+      return c.json({ error: 'A reindex job is already running', jobId: existing.id }, 409);
     }
 
     const jobId = randomUUID();
