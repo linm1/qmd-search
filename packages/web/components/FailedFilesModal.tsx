@@ -75,8 +75,8 @@ export function FailedFilesModal() {
           </p>
         ) : (
           <ul className="divide-y divide-(--color-border)">
-            {failures.map((f, i) => (
-              <li key={i} className="flex flex-col gap-1 px-5 py-3">
+            {failures.map((f) => (
+              <li key={f.path} className="flex flex-col gap-1 px-5 py-3">
                 <p
                   className="truncate text-xs font-medium text-(--color-text)"
                   title={f.path}

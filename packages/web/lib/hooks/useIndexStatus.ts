@@ -43,14 +43,8 @@ export function useIndexStatus(): void {
       setReadiness(deriveReadiness(status));
     } catch (err) {
       if (!mountedRef.current) return;
-      if (err instanceof SearchApiError) {
-        if (err.code === 'sidecarsLoading') {
-          setReadiness('warming');
-        } else if (err.status === 0) {
-          setReadiness('error');
-        } else {
-          setReadiness('error');
-        }
+      if (err instanceof SearchApiError && err.code === 'sidecarsLoading') {
+        setReadiness('warming');
       } else {
         setReadiness('error');
       }

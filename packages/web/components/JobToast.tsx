@@ -1,8 +1,8 @@
 /**
  * Single-job progress toast (M6.4).
  *
- * Shows the active indexing job with a progress bar. Shows queued count when
- * additional jobs are waiting. Dismisses automatically when the job finishes.
+ * Shows the active indexing job with a progress bar.
+ * Dismisses automatically when the job finishes.
  */
 
 'use client';
@@ -11,7 +11,6 @@ import { useChatStore, selectActiveJob } from '../store/chat';
 
 export function JobToast() {
   const activeJob = useChatStore(selectActiveJob);
-  const queuedJobCount = useChatStore((s) => s.queuedJobCount);
 
   if (activeJob === null) return null;
 
@@ -83,12 +82,6 @@ export function JobToast() {
         </p>
       )}
 
-      {/* Queued count badge */}
-      {queuedJobCount > 0 && (
-        <p className="text-[10px] text-(--color-text-muted)">
-          +{queuedJobCount} more job{queuedJobCount !== 1 ? 's' : ''} queued
-        </p>
-      )}
     </div>
   );
 }

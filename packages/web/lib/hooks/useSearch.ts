@@ -40,11 +40,11 @@ export function useSearch(): UseSearchReturn {
       setSearching();
 
       try {
-        // Step 1 — embed via sidecar
+        // Step 1 — embed via sidecar (start timer before embed to capture full round-trip)
+        const start = Date.now();
         const { vector } = await fetchEmbed(trimmed);
 
         // Step 2 — full retrieval pipeline
-        const start = Date.now();
         const response = await fetchSearch(trimmed, vector, filters);
         const timingMs = Date.now() - start;
 

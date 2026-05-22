@@ -89,7 +89,7 @@ async function apiFetch<T>(
   let res: Response;
   try {
     res = await fetch(`${BASE}${path}`, {
-      headers: { 'Content-Type': 'application/json' },
+      ...(init?.body !== undefined ? { headers: { 'Content-Type': 'application/json' } } : {}),
       ...init,
     });
   } catch (err) {

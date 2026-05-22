@@ -70,7 +70,6 @@ export interface ChatState {
 
   // Job polling
   activeJob: CurrentJob | null;
-  queuedJobCount: number;
 
   // No-WebGPU banner
   webGpuUnavailable: boolean;
@@ -136,7 +135,6 @@ const INITIAL_STATE: ChatState = {
   distinctValues: INITIAL_DISTINCT,
   failedFilesOpen: false,
   activeJob: null,
-  queuedJobCount: 0,
   webGpuUnavailable: false,
 };
 
@@ -186,20 +184,10 @@ export const useChatStore = create<ChatState & ChatActions>()((set, get) => ({
   },
 
   setIndexStatus(status) {
-    const prevJob = get().activeJob;
-    const nextJob = status.currentJob;
-
-    // Detect job completion to trigger distinctValues refresh
-    const jobJustFinished =
-      prevJob !== null &&
-      nextJob === null;
-
     set({
       indexStatus: status,
       distinctValues: status.distinctValues,
       activeJob: status.currentJob,
-      // On job completion reset queued count
-      queuedJobCount: jobJustFinished ? 0 : get().queuedJobCount,
     });
   },
 
