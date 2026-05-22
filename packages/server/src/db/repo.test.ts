@@ -219,6 +219,19 @@ test('upsertJob replaces an existing job', () => {
   }
 });
 
+test('updateJobProgress: throws when job id does not exist', () => {
+  const { db, cleanup } = openTestDb();
+
+  try {
+    assert.throws(
+      () => updateJobProgress(db, 'nonexistent-job', { status: 'running' }),
+      /updateJobProgress: job 'nonexistent-job' not found/,
+    );
+  } finally {
+    cleanup();
+  }
+});
+
 test('getActiveJob returns null when only failed/done jobs exist', () => {
   const { db, cleanup } = openTestDb();
 

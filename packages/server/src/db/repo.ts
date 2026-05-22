@@ -236,6 +236,9 @@ export function insertChunk(db: DatabaseHandle, chunk: Chunk): void {
 /**
  * Insert a vector row into `chunks_vec`.  The rowid must match the rowid of
  * the corresponding chunk row; we derive it by looking up the chunk's rowid.
+ *
+ * TODO(M4.2): eliminate this extra SELECT by returning `lastInsertRowid` from
+ * `insertChunk` once M4.2 is written.
  */
 export function insertVector(db: DatabaseHandle, chunkId: string, embedding: number[]): void {
   const row = db
@@ -395,7 +398,11 @@ export function updateJobProgress(db: DatabaseHandle, id: string, updates: JobPr
   }
 
   values.push(id);
-  db.prepare(`UPDATE jobs SET ${fields.join(', ')} WHERE id = ?`).run(...values);
+  const result = db.prepare(`UPDATE jobs SET ${fields.join(', ')} WHERE id = ?`).run(...values);
+
+  if (result.changes === 0) {
+    throw new Error(`updateJobProgress: job '${id}' not found`);
+  }
 }
 
 /**
