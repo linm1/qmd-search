@@ -34,6 +34,7 @@ export function useSearch(): UseSearchReturn {
   const setSearchResults = useChatStore((s) => s.setSearchResults);
   const setSearchError = useChatStore((s) => s.setSearchError);
   const setQuery = useChatStore((s) => s.setQuery);
+  const setReadiness = useChatStore((s) => s.setReadiness);
 
   const submit = useCallback(
     async (query: string) => {
@@ -47,7 +48,10 @@ export function useSearch(): UseSearchReturn {
         // Step 1 — embed via WebGPU (local BGE-M3) or server sidecar proxy.
         // embedText() routes based on webGpuUnavailable set by useWebGpu.
         const start = Date.now();
-        const vector = await embedText(trimmed, { webGpuUnavailable });
+        const vector = await embedText(trimmed, {
+          webGpuUnavailable,
+          onProgress: () => { setReadiness('warming'); },
+        });
 
         // Step 2 — full retrieval pipeline
         const response = await fetchSearch(trimmed, vector, filters);
@@ -69,7 +73,7 @@ export function useSearch(): UseSearchReturn {
         }
       }
     },
-    [filters, searchStatus, webGpuUnavailable, setQuery, setSearching, setSearchResults, setSearchError],
+    [filters, searchStatus, webGpuUnavailable, setQuery, setSearching, setSearchResults, setSearchError, setReadiness],
   );
 
   return {

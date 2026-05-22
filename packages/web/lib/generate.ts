@@ -87,7 +87,6 @@ export async function generate(opts: GenerateOptions): Promise<void> {
     const output = await (pipe as any)(prompt, {
       max_new_tokens: 512,
       do_sample: false,
-      temperature: 1.0,
       repetition_penalty: 1.1,
       // Streaming callback — called with partial output after each token
       callback_function: (partialOutput: unknown) => {

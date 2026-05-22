@@ -77,13 +77,14 @@ function CitationSegments({ segments }: { segments: LintSegment[] }) {
   return (
     <>
       {segments.map((seg, i) => {
+        const key = `${seg.kind}:${seg.value.slice(0, 20)}:${i}`;
         if (seg.kind === 'text') {
-          return <span key={i}>{seg.value}</span>;
+          return <span key={key}>{seg.value}</span>;
         }
         if (seg.kind === 'cite') {
           return (
             <span
-              key={i}
+              key={key}
               className="inline-flex items-center justify-center rounded bg-(--color-accent)/10 px-1 text-[10px] font-semibold text-(--color-accent) mx-0.5"
               title={`Source ${seg.index}`}
             >
@@ -94,7 +95,7 @@ function CitationSegments({ segments }: { segments: LintSegment[] }) {
         // invalid — strike through
         return (
           <span
-            key={i}
+            key={key}
             className="line-through text-(--color-text-muted) mx-0.5"
             title={`Invalid citation ${seg.index}`}
           >

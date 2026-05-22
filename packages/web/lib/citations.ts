@@ -19,7 +19,7 @@
 // 1. Citation state machine (streaming)
 // ---------------------------------------------------------------------------
 
-type MachineState = 'TEXT' | 'OPEN' | 'DIGITS' | 'CLOSE';
+type MachineState = 'TEXT' | 'OPEN' | 'DIGITS';
 
 export interface CitationMachineResult {
   /** Display text with citation markers as `[N]` strings. */
@@ -84,7 +84,6 @@ export class CitationStateMachine {
         }
         if (ch === ']') {
           // Complete citation found
-          this._state = 'CLOSE';
           const numStr = this._buf.slice(1); // strip leading `[`
           const num = parseInt(numStr, 10);
           const marker = `[${num}]`;
@@ -104,11 +103,6 @@ export class CitationStateMachine {
         return flushed;
       }
 
-      case 'CLOSE': {
-        // Should not normally reach here — reset to TEXT
-        this._state = 'TEXT';
-        return this._processChar(ch);
-      }
     }
   }
 

@@ -68,15 +68,19 @@ function useGenerationOrchestrator() {
     const turnId = latestTurn.id;
     const { query, chunks } = latestTurn;
 
+    let cancelled = false;
+
     setGenerating();
 
     void generate({
       query,
       chunks,
       onToken: (token) => {
-        appendStreamToken(token);
+        if (!cancelled) appendStreamToken(token);
       },
       onDone: (fullText) => {
+        if (cancelled) return;
+
         const sourceCount = chunks.length;
         const { validIndices } = lintCitations(fullText, sourceCount);
 
@@ -92,9 +96,11 @@ function useGenerationOrchestrator() {
         setAnswer(turnId, fullText, citedChunkIds, lowGrounding);
       },
       onError: (err) => {
-        setGenerationError(err.message);
+        if (!cancelled) setGenerationError(err.message);
       },
     });
+
+    return () => { cancelled = true; };
   }, [
     searchStatus,
     latestTurn,

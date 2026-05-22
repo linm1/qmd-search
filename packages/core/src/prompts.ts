@@ -128,10 +128,6 @@ export function assemblePrompt(
     text: c.text,
   }));
 
-  // Calculate overhead tokens (system + user framing + query)
-  const framePrompt = buildFullPrompt('<sources>\n</sources>', query);
-  const frameTokens = estimateTokens(framePrompt);
-
   let wasTruncated = false;
 
   // Iteratively truncate lowest-priority chunks until we fit
@@ -181,9 +177,6 @@ export function assemblePrompt(
       wasTruncated: true,
     };
   }
-
-  // Ignore the overhead-only calculation; frameTokens is used for reference only.
-  void frameTokens;
 
   return {
     prompt: finalPrompt,

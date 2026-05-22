@@ -21,7 +21,7 @@
  *   playwright test --grep-invert @smoke
  */
 
-import { test, expect, Page } from '@playwright/test';
+import { test, expect } from '@playwright/test';
 
 // ---------------------------------------------------------------------------
 // Configuration
@@ -40,18 +40,6 @@ const FIRST_TOKEN_TIMEOUT = 120_000;
 
 /** Expected number of source cards in the sidebar (default topK). */
 const EXPECTED_SOURCE_COUNT = 5;
-
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
-async function collectUncaughtErrors(page: Page): Promise<string[]> {
-  const errors: string[] = [];
-  page.on('pageerror', (err) => {
-    errors.push(err.message);
-  });
-  return errors;
-}
 
 // ---------------------------------------------------------------------------
 // Smoke test
