@@ -131,7 +131,7 @@ export async function indexFile(
       markdownContent = result.markdown;
       sidecarMeta = result.meta;
     } catch (err) {
-      upsertFailedFile(db, filePath, mtime, String(err));
+      upsertFailedFile(db, relPath, mtime, String(err));
       throw err;
     }
   } else {
@@ -168,7 +168,7 @@ export async function indexFile(
     try {
       vectors = await embedBatch(texts, config.extractorUrl);
     } catch (err) {
-      upsertFailedFile(db, filePath, mtime, String(err));
+      upsertFailedFile(db, relPath, mtime, String(err));
       throw err;
     }
 
@@ -176,7 +176,7 @@ export async function indexFile(
     try {
       batchInsertChunksAndVectors(db, batchChunks, vectors);
     } catch (err) {
-      upsertFailedFile(db, filePath, mtime, String(err));
+      upsertFailedFile(db, relPath, mtime, String(err));
       throw err;
     }
 

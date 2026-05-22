@@ -280,7 +280,7 @@ test('indexFile writes failed_files row when embed call fails', async () => {
     assert.ok(caughtError !== undefined, 'indexFile should rethrow the embed error');
 
     // Verify failed_files row was written
-    const row = db.prepare('SELECT * FROM failed_files WHERE file_path = ?').get(filePath) as Record<string, unknown> | undefined;
+    const row = db.prepare('SELECT * FROM failed_files WHERE file_path = ?').get('error.md') as Record<string, unknown> | undefined;
     assert.ok(row !== undefined, 'failed_files should contain a row for the errored file');
     assert.ok(typeof row['error'] === 'string' && (row['error'] as string).length > 0, 'error message should be set');
   } finally {
