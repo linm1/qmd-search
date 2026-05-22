@@ -84,9 +84,9 @@ test.describe('@smoke M7 browser smoke', () => {
     const sourcesLocator = page.locator('[aria-label^="Source "]');
     await expect(sourcesLocator.first()).toBeVisible({ timeout: FIRST_TOKEN_TIMEOUT });
 
-    // Count source cards — expect at least 1 (ideally EXPECTED_SOURCE_COUNT)
+    // Count source cards — the server returns top-5 by default; require all 5.
     const sourceCount = await sourcesLocator.count();
-    expect(sourceCount).toBeGreaterThanOrEqual(1);
+    expect(sourceCount).toBeGreaterThanOrEqual(EXPECTED_SOURCE_COUNT);
 
     // ── Step 4: Wait for streaming to produce at least one token ────────────
     // The answer area starts streaming text when WebGPU is available.
@@ -98,12 +98,13 @@ test.describe('@smoke M7 browser smoke', () => {
     const hasWebGpu = await noWebGpuBanner.count() === 0;
 
     if (hasWebGpu) {
-      // WebGPU path: wait for some text to appear in the answer area
+      // WebGPU path: wait for meaningful text to appear — not.toBeEmpty() alone
+      // can pass from static container markup; require at least 10 characters of
+      // actual streamed content.
       await expect(answerArea).not.toBeEmpty({ timeout: FIRST_TOKEN_TIMEOUT });
 
-      // Assert at least one character streamed
       const answerText = await answerArea.textContent();
-      expect((answerText ?? '').length).toBeGreaterThan(0);
+      expect((answerText ?? '').trim().length).toBeGreaterThan(10);
     } else {
       // No-WebGPU path: verify banner is shown, no crash
       await expect(noWebGpuBanner).toBeVisible();
@@ -116,11 +117,13 @@ test.describe('@smoke M7 browser smoke', () => {
       await expect(sourcesLocator.first()).toBeVisible({ timeout: 5_000 });
     }
 
-    // Verify the sidebar label mentions sources
+    // Verify that at least EXPECTED_SOURCE_COUNT source cards are rendered.
+    // (The sidebar label aria-label is checked if present; the card count is the hard assertion.)
     const sidebarLabel = page.locator(`[aria-label="${EXPECTED_SOURCE_COUNT} sources"]`);
     if (await sidebarLabel.count() > 0) {
       await expect(sidebarLabel).toBeVisible();
     }
+    expect(await sourcesLocator.count()).toBeGreaterThanOrEqual(EXPECTED_SOURCE_COUNT);
 
     // ── Step 6: No uncaught JS errors ───────────────────────────────────────
     // Filter out known browser extension noise

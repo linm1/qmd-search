@@ -1,21 +1,24 @@
 /**
- * Search submission hook (M6.2 / M6.3).
+ * Search submission hook (M7.1 / M6.2 / M6.3).
  *
- * In M6, query embedding is not yet available in the browser (WebGPU / M7).
- * The hook calls POST /embed via the server sidecar proxy to obtain the
- * query vector, then calls POST /search.  If embedding fails, the error is
- * surfaced to the user and the search is aborted.
+ * Routes query embedding through `embedText()` which selects between
+ * browser-local BGE-M3 (WebGPU) and the server sidecar proxy depending on
+ * the `webGpuUnavailable` store flag set by useWebGpu.  The resulting vector
+ * is passed to POST /search.  If embedding fails, the error is surfaced to
+ * the user and the search is aborted.
  */
 
 'use client';
 
 import { useCallback } from 'react';
 
-import { fetchEmbed, fetchSearch, SearchApiError } from '../api';
+import { fetchSearch, SearchApiError } from '../api';
+import { embedText } from '../embed';
 import {
   useChatStore,
   selectFilters,
   selectSearchStatus,
+  selectWebGpuUnavailable,
 } from '../../store/chat';
 
 export interface UseSearchReturn {
@@ -26,6 +29,7 @@ export interface UseSearchReturn {
 export function useSearch(): UseSearchReturn {
   const filters = useChatStore(selectFilters);
   const searchStatus = useChatStore(selectSearchStatus);
+  const webGpuUnavailable = useChatStore(selectWebGpuUnavailable);
   const setSearching = useChatStore((s) => s.setSearching);
   const setSearchResults = useChatStore((s) => s.setSearchResults);
   const setSearchError = useChatStore((s) => s.setSearchError);
@@ -40,9 +44,10 @@ export function useSearch(): UseSearchReturn {
       setSearching();
 
       try {
-        // Step 1 — embed via sidecar (start timer before embed to capture full round-trip)
+        // Step 1 — embed via WebGPU (local BGE-M3) or server sidecar proxy.
+        // embedText() routes based on webGpuUnavailable set by useWebGpu.
         const start = Date.now();
-        const { vector } = await fetchEmbed(trimmed);
+        const vector = await embedText(trimmed, { webGpuUnavailable });
 
         // Step 2 — full retrieval pipeline
         const response = await fetchSearch(trimmed, vector, filters);
@@ -64,7 +69,7 @@ export function useSearch(): UseSearchReturn {
         }
       }
     },
-    [filters, searchStatus, setQuery, setSearching, setSearchResults, setSearchError],
+    [filters, searchStatus, webGpuUnavailable, setQuery, setSearching, setSearchResults, setSearchError],
   );
 
   return {
