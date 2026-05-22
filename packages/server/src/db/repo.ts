@@ -515,6 +515,56 @@ export function getRecentFailures(db: DatabaseHandle, limit = 20): FailedFile[] 
 }
 
 /**
+ * Fetch full Chunk rows for a list of chunk IDs.
+ *
+ * Returns only rows that exist in the DB.  Order is not guaranteed.
+ * Returns an empty array when `ids` is empty.
+ */
+export function getChunksByIds(db: DatabaseHandle, ids: string[]): Chunk[] {
+  if (ids.length === 0) return [];
+
+  const placeholders = ids.map(() => '?').join(', ');
+  const rows = db
+    .prepare(
+      `SELECT id, file_path, file_mtime, file_hash, chunk_index, type, lang,
+              heading_path, doc_title, text, embed_text, token_count, meta_json
+         FROM chunks
+        WHERE id IN (${placeholders})`,
+    )
+    .all(...ids) as Array<{
+    id: string;
+    file_path: string;
+    file_mtime: number;
+    file_hash: string;
+    chunk_index: number;
+    type: string;
+    lang: string | null;
+    heading_path: string;
+    doc_title: string | null;
+    text: string;
+    embed_text: string;
+    token_count: number;
+    meta_json: string;
+  }>;
+
+  return rows.map((row) => ({
+    id: row.id,
+    filePath: row.file_path,
+    fileMtime: row.file_mtime,
+    fileHash: row.file_hash,
+    chunkIndex: row.chunk_index,
+    type: row.type as Chunk['type'],
+    lang: row.lang as Chunk['lang'],
+    headingPath: JSON.parse(row.heading_path) as string[],
+    docTitle: row.doc_title,
+    text: row.text,
+    embedText: row.embed_text,
+    tokenCount: row.token_count,
+    meta: JSON.parse(row.meta_json) as Record<string, unknown>,
+  }));
+}
+
+/**
  * Return distinct values for faceted filtering (read from meta_json stored in
  * chunk rows).  Keys `docType`, `study`, and `status` correspond to top-level
  * fields inside the JSON object.

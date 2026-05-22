@@ -1,26 +1,340 @@
 /**
- * POST /search — stub handler (M5.1).
+ * POST /search — full retrieval pipeline (M5.4).
  *
- * Full implementation is completed in M5.4.  This stub exports the factory
- * function so that index.ts can register the route and M5.2–M5.4 can build
- * the body incrementally without touching the route registration.
+ * PRD §9.1 full search pipeline:
+ *   Pre-check stale-index guard (meta fingerprint vs models.json)
+ *   Pre-check sidecar readiness (GET /healthz → { ready })
+ *   Pre-check empty index (503 when totalChunks === 0)
+ *   1. Build filter WHERE clause
+ *   2. BM25 (top-20) + Dense (top-20) run sequentially (better-sqlite3 is sync)
+ *   3. RRF fusion → top-20 fused results
+ *   4. Confidence skip check (from fuse())
+ *   5. If not skipRerank: POST /rerank
+ *   6. Apply deprecated penalty (-0.1)
+ *   7. Apply recency boost
+ *   8. Apply diversity cap → top-K (default 5)
+ *   9. Return SearchResponse
+ *
+ * PRD §11.1 errors:
+ *   400 dimMismatch   — queryVector.length !== 1024
+ *   400 missing query — query field absent
+ *   503 staleIndex    — embed model mismatch
+ *   503 emptyIndex    — zero chunks in DB
+ *   503 sidecarsLoading — sidecar /healthz not ready
+ *   200 chunks:[]     — valid query but no hits
  */
+
+import { readFile } from 'node:fs/promises';
 
 import type { Context } from 'hono';
 
+import type { SearchRequest, SearchResponse, ScoredChunk } from '@qmd-search/core';
+
 import type { ServerConfig } from '../config.js';
-import type { DatabaseHandle } from '../db/repo.js';
+import { getChunksByIds, getStatusCounts, readMetaMap, type DatabaseHandle } from '../db/repo.js';
+import { bm25Search } from '../search/bm25.js';
+import { denseSearch } from '../search/dense.js';
+import { diversify } from '../search/diversify.js';
+import { buildFilterClause } from '../search/filters.js';
+import { fuse, type FusedResult } from '../search/fuse.js';
+import { applyRecency } from '../search/recency.js';
+import { applyDeprecatedPenalty, rerankChunks } from '../search/rerank.js';
+
+// ---------------------------------------------------------------------------
+// Types
+// ---------------------------------------------------------------------------
+
+interface ModelsJson {
+  embed?: { id?: string; revision?: string };
+}
+
+interface HealthzResponse {
+  ready: boolean;
+  models?: unknown;
+  modelLoading?: boolean;
+}
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+async function safeReadModelsJson(modelsJsonPath: string): Promise<ModelsJson> {
+  try {
+    const text = await readFile(modelsJsonPath, 'utf8');
+    return JSON.parse(text) as ModelsJson;
+  } catch {
+    return {};
+  }
+}
 
 /**
- * Build the POST /search route handler.
- *
- * Currently returns 501 Not Implemented; will be fleshed out in M5.4.
+ * Return true if the embedded index was built with a different model than what
+ * models.json currently configures.
  */
-export function buildSearchHandler(
-  _db: DatabaseHandle,
-  _config: ServerConfig,
-) {
-  return (_c: Context) => {
-    return new Response('Not Implemented', { status: 501 });
+function isStaleIndex(metaMap: Record<string, string>, modelsJson: ModelsJson): boolean {
+  const storedId = metaMap['embed_model_id'] ?? null;
+  const configId = modelsJson.embed?.id ?? null;
+
+  if (storedId === null || configId === null) {
+    // Cannot determine — treat as fresh
+    return false;
+  }
+
+  if (storedId !== configId) {
+    return true;
+  }
+
+  const storedRevision = metaMap['embed_revision'] ?? null;
+  const configRevision = modelsJson.embed?.revision ?? null;
+
+  if (
+    storedRevision !== null &&
+    configRevision !== null &&
+    storedRevision !== configRevision
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
+/**
+ * Check sidecar readiness via GET /healthz.
+ * Returns true when ready, false when not ready or unreachable.
+ */
+async function isSidecarReady(extractorUrl: string): Promise<boolean> {
+  try {
+    const res = await fetch(`${extractorUrl}/healthz`);
+    if (!res.ok) return false;
+    const json = (await res.json()) as HealthzResponse;
+    return json.ready === true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Convert FusedResult array → ScoredChunk array by hydrating full Chunk data
+ * from the DB.  Chunks not found in DB are silently dropped.
+ */
+function hydrateChunks(db: DatabaseHandle, fusedResults: FusedResult[]): ScoredChunk[] {
+  if (fusedResults.length === 0) return [];
+
+  const ids = fusedResults.map((r) => r.id);
+  const chunkMap = new Map(getChunksByIds(db, ids).map((c) => [c.id, c]));
+
+  const scored: ScoredChunk[] = [];
+
+  for (const fused of fusedResults) {
+    const chunk = chunkMap.get(fused.id);
+    if (chunk === undefined) continue;
+
+    scored.push({
+      ...chunk,
+      score: fused.rrfScore,
+      scoreBreakdown: {
+        bm25Rank: fused.bm25Rank,
+        denseRank: fused.denseRank,
+        rrfScore: fused.rrfScore,
+        recencyAdj: 0,
+      },
+    });
+  }
+
+  return scored;
+}
+
+// ---------------------------------------------------------------------------
+// Handler factory
+// ---------------------------------------------------------------------------
+
+const DEFAULT_TOP_K = 5;
+const SEARCH_TOP_K = 20;
+const EXPECTED_VECTOR_DIM = 1024;
+
+/**
+ * Build the POST /search route handler bound to the given DB + config.
+ */
+export function buildSearchHandler(db: DatabaseHandle, config: ServerConfig) {
+  return async (c: Context): Promise<Response> => {
+    const totalStart = Date.now();
+
+    // -----------------------------------------------------------------------
+    // Parse and validate request body
+    // -----------------------------------------------------------------------
+
+    let body: unknown;
+    try {
+      body = await c.req.json();
+    } catch {
+      return c.json({ error: 'badRequest', message: 'Invalid JSON body' }, 400);
+    }
+
+    const req = body as Partial<SearchRequest>;
+
+    if (typeof req.query !== 'string' || req.query.trim() === '') {
+      return c.json(
+        { error: 'badRequest', message: 'Missing required field: query' },
+        400,
+      );
+    }
+
+    if (!Array.isArray(req.queryVector)) {
+      return c.json(
+        { error: 'badRequest', message: 'Missing required field: queryVector' },
+        400,
+      );
+    }
+
+    if (req.queryVector.length !== EXPECTED_VECTOR_DIM) {
+      return c.json(
+        {
+          error: 'dimMismatch',
+          message: `queryVector must be ${EXPECTED_VECTOR_DIM} dimensions, got ${req.queryVector.length}`,
+        },
+        400,
+      );
+    }
+
+    const query = req.query.trim();
+    const queryVector = req.queryVector as number[];
+    const filters = req.filters ?? {};
+    const topK = typeof req.topK === 'number' && req.topK > 0 ? req.topK : DEFAULT_TOP_K;
+
+    // -----------------------------------------------------------------------
+    // Pre-checks: stale index, empty index, sidecar readiness
+    // -----------------------------------------------------------------------
+
+    // Run stale-index detection and empty-index check synchronously (DB reads)
+    const metaMap = readMetaMap(db);
+    const counts = getStatusCounts(db);
+
+    // Stale-index guard — must come before emptyIndex so the user knows to reindex
+    const modelsJson = await safeReadModelsJson(config.modelsJsonPath);
+    if (isStaleIndex(metaMap, modelsJson)) {
+      return c.json({ error: 'staleIndex' }, 503);
+    }
+
+    // Empty index guard
+    if (counts.totalChunks === 0) {
+      return c.json({ error: 'emptyIndex' }, 503);
+    }
+
+    // Sidecar readiness guard (only needed when reranking may be used)
+    if (!config.lightMode) {
+      const ready = await isSidecarReady(config.extractorUrl);
+      if (!ready) {
+        return c.json({ error: 'sidecarsLoading' }, 503);
+      }
+    }
+
+    // -----------------------------------------------------------------------
+    // Step 1 — Build filter clause
+    // -----------------------------------------------------------------------
+
+    const { clause: filterClause, params: filterParams } = buildFilterClause(filters);
+
+    // -----------------------------------------------------------------------
+    // Step 2 — BM25 + Dense (sequential — better-sqlite3 is synchronous)
+    // -----------------------------------------------------------------------
+
+    const bm25Start = Date.now();
+    let bm25Hits = bm25Search(db, query, filterClause, filterParams, SEARCH_TOP_K);
+    const bm25Ms = Date.now() - bm25Start;
+
+    const denseStart = Date.now();
+    const denseHits = denseSearch(db, queryVector, filterClause, filterParams, SEARCH_TOP_K);
+    const denseMs = Date.now() - denseStart;
+
+    // BM25 can throw on malformed FTS queries — if no hits, continue gracefully
+    // (bm25Search returns [] on no match, so this is already handled)
+
+    // -----------------------------------------------------------------------
+    // Step 3 — RRF fusion → top-20 fused results
+    // -----------------------------------------------------------------------
+
+    const { results: fusedResults, skipRerank } = fuse(bm25Hits, denseHits);
+
+    // Short-circuit: no results from either search
+    if (fusedResults.length === 0) {
+      const response: SearchResponse = {
+        chunks: [],
+        rerankUsed: false,
+        timingMs: { bm25: bm25Ms, dense: denseMs, rerank: 0, total: Date.now() - totalStart },
+      };
+      return c.json(response);
+    }
+
+    // -----------------------------------------------------------------------
+    // Step 3b — Hydrate full Chunk data from DB
+    // -----------------------------------------------------------------------
+
+    let chunks: ScoredChunk[] = hydrateChunks(db, fusedResults);
+
+    if (chunks.length === 0) {
+      const response: SearchResponse = {
+        chunks: [],
+        rerankUsed: false,
+        timingMs: { bm25: bm25Ms, dense: denseMs, rerank: 0, total: Date.now() - totalStart },
+      };
+      return c.json(response);
+    }
+
+    // -----------------------------------------------------------------------
+    // Step 5 — Rerank (if not skipped and not in light mode)
+    // -----------------------------------------------------------------------
+
+    let rerankUsed = false;
+    let rerankMs = 0;
+
+    if (!skipRerank && !config.lightMode) {
+      const rerankStart = Date.now();
+      try {
+        chunks = await rerankChunks(
+          chunks as (ScoredChunk & { text: string })[],
+          query,
+          config.extractorUrl,
+        );
+        rerankUsed = true;
+      } catch {
+        // Rerank failure is non-fatal: continue with fused order
+      }
+      rerankMs = Date.now() - rerankStart;
+    }
+
+    // -----------------------------------------------------------------------
+    // Step 6 — Deprecated penalty
+    // -----------------------------------------------------------------------
+
+    chunks = applyDeprecatedPenalty(chunks);
+
+    // -----------------------------------------------------------------------
+    // Step 7 — Recency boost
+    // -----------------------------------------------------------------------
+
+    chunks = applyRecency(chunks);
+
+    // -----------------------------------------------------------------------
+    // Step 8 — Diversity cap → top-K
+    // -----------------------------------------------------------------------
+
+    chunks = diversify(chunks, topK);
+
+    // -----------------------------------------------------------------------
+    // Step 9 — Return SearchResponse
+    // -----------------------------------------------------------------------
+
+    const response: SearchResponse = {
+      chunks,
+      rerankUsed,
+      timingMs: {
+        bm25: bm25Ms,
+        dense: denseMs,
+        rerank: rerankMs,
+        total: Date.now() - totalStart,
+      },
+    };
+
+    return c.json(response);
   };
 }
