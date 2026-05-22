@@ -13,7 +13,7 @@ import { join, relative } from 'node:path';
 import { watch, type FSWatcher } from 'chokidar';
 
 import type { ServerConfig } from '../config.js';
-import { deleteChunksByFilePath, type DatabaseHandle } from '../db/repo.js';
+import { deleteChunksByFilePath, withTransaction, type DatabaseHandle } from '../db/repo.js';
 import { indexFile } from './pipeline.js';
 
 // ---------------------------------------------------------------------------
@@ -41,7 +41,7 @@ function toRelPath(corpusRoot: string, absPath: string): string {
  * Walk `dir` recursively and yield absolute paths of all files whose extension
  * matches `WATCHED_EXTENSIONS`.
  */
-async function* walkCorpus(dir: string): AsyncGenerator<string> {
+async function* walkCorpus(dir: string): AsyncGenerator<[absPath: string, mtimeMs: number]> {
   let entries: string[];
 
   try {
@@ -80,7 +80,7 @@ async function* walkCorpus(dir: string): AsyncGenerator<string> {
     } else if (fileStat.isFile()) {
       const ext = entry.slice(entry.lastIndexOf('.')).toLowerCase();
       if (WATCHED_EXTENSIONS.has(ext)) {
-        yield absPath;
+        yield [absPath, fileStat.mtimeMs];
       }
     }
   }
@@ -126,19 +126,9 @@ export async function runStartupScan(db: DatabaseHandle, config: ServerConfig): 
   // Collect all on-disk files so we can cross-check against DB paths.
   const onDiskPaths = new Set<string>();
 
-  for await (const absPath of walkCorpus(corpusRoot)) {
+  for await (const [absPath, diskMtime] of walkCorpus(corpusRoot)) {
     const relPath = toRelPath(corpusRoot, absPath);
     onDiskPaths.add(relPath);
-
-    let diskMtime: number;
-
-    try {
-      const s = await stat(absPath);
-      diskMtime = s.mtimeMs;
-    } catch {
-      // Disappeared during scan — skip.
-      continue;
-    }
 
     const storedMtime = getStoredMtime(db, relPath);
 
@@ -191,6 +181,11 @@ export async function startWatcher(db: DatabaseHandle, config: ServerConfig): Pr
     ignoreInitial: true, // Startup scan already handled initial state.
   });
 
+  watcher.on('error', (err: unknown) => {
+    console.error('[watcher] filesystem error:', err);
+    // don't rethrow — watcher errors (e.g. EACCES on a subdirectory) should not crash the server
+  });
+
   watcher.on('add', (absPath: string) => {
     scheduleReindex(absPath);
   });
@@ -208,7 +203,9 @@ export async function startWatcher(db: DatabaseHandle, config: ServerConfig): Pr
     }
 
     const relPath = toRelPath(corpusRoot, absPath);
-    deleteChunksByFilePath(db, relPath);
+    withTransaction(db, () => {
+      deleteChunksByFilePath(db, relPath);
+    });
   });
 
   return watcher;

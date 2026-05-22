@@ -58,20 +58,25 @@ function formatError(error: unknown): string {
 export async function main(env: NodeJS.ProcessEnv = process.env): Promise<void> {
   const bootstrap = bootstrapServer(env);
 
-  // Run extractor-cache GC after migrations, before the server starts serving.
-  // We open a separate short-lived DB handle for the GC sweep.
+  // We open a long-lived DB handle that stays open for the lifetime of the watcher.
   // GC only reads chunks.file_hash (regular table), so we don't need sqlite-vec.
   const db = new Database(bootstrap.migration.dbPath);
+  db.pragma('journal_mode = WAL');
 
-  try {
-    db.pragma('journal_mode = WAL');
-    await runExtractorCacheGC(db, bootstrap.config.extractorCacheDir);
-    await startWatcher(db, bootstrap.config);
-  } finally {
-    db.close();
-  }
+  await runExtractorCacheGC(db, bootstrap.config.extractorCacheDir);
+  const watcher = await startWatcher(db, bootstrap.config);
 
   process.stdout.write(`${formatBootstrapSummary(bootstrap)}\n`);
+
+  // Graceful shutdown: close watcher first, then DB.
+  const shutdown = async (): Promise<void> => {
+    await watcher.close();
+    db.close();
+    process.exit(0);
+  };
+
+  process.once('SIGTERM', () => { void shutdown(); });
+  process.once('SIGINT', () => { void shutdown(); });
 }
 
 if (isMainModule(import.meta.url)) {
