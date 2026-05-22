@@ -15,7 +15,8 @@
     "test": "pnpm -r --if-present run test",
     "typecheck": "pnpm -r --if-present run typecheck",
     "setup": "pnpm run setup:python",
-    "setup:python": "uv sync --project packages/extractor"
+    "setup:python": "uv sync --project packages/extractor",
+    "eval": "tsx eval/run-eval.ts"
   },
   "devDependencies": {
     "concurrently": "^9.2.1",

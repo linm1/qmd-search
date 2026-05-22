@@ -1,0 +1,44 @@
+[
+  {
+    "id": "en-locf",
+    "query": "LOCF imputation admiral missing data",
+    "lang": "en",
+    "expectedTopFile": "en/notes/locf-imputation.md",
+    "filters": {}
+  },
+  {
+    "id": "en-proc-ttest",
+    "query": "proc ttest SAS macro treatment comparison",
+    "lang": "en",
+    "expectedTopFile": "en/macros/proc-ttest.md",
+    "filters": {}
+  },
+  {
+    "id": "zh-tw-rand",
+    "query": "隨機化",
+    "lang": "zh-TW",
+    "expectedTopFile": "zh-tw/notes/randomization.md",
+    "filters": {}
+  },
+  {
+    "id": "path-scoped",
+    "query": "protocol randomized controlled trial",
+    "lang": "en",
+    "expectedTopFile": "projects/STUDY-001/protocol.md",
+    "filters": { "pathPrefix": "projects/STUDY-001" }
+  },
+  {
+    "id": "dm-domain-spec",
+    "query": "DM domain demographics variables",
+    "lang": "en",
+    "expectedTopFile": "projects/STUDY-001/specs/dm-domain.md",
+    "filters": { "study": "STUDY-001" }
+  },
+  {
+    "id": "code-only",
+    "query": "derive age from birth date R code",
+    "lang": "en",
+    "expectedTopFile": "code/dm-mapping.md",
+    "filters": { "type": "code" }
+  }
+]
