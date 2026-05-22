@@ -1,0 +1,12 @@
+{
+  "name": "@qmd-search/web",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --eval \"console.log('web dev placeholder for M1.2+')\""
+  },
+  "dependencies": {
+    "@qmd-search/core": "workspace:*"
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "name": "qmd-search",
+  "version": "0.0.0",
+  "private": true,
+  "packageManager": "pnpm@10.33.2",
+  "engines": {
+    "node": ">=22",
+    "pnpm": ">=10"
+  },
+  "scripts": {
+    "dev": "concurrently -k -n server,web,extractor \"pnpm dev:server\" \"pnpm dev:web\" \"pnpm dev:extractor\"",
+    "dev:server": "pnpm --filter @qmd-search/server dev",
+    "dev:web": "pnpm --filter @qmd-search/web dev",
+    "dev:extractor": "uv run --project packages/extractor python -c \"print('extractor dev placeholder for M1.2+')\"",
+    "test": "pnpm -r --if-present run test",
+    "typecheck": "pnpm -r --if-present run typecheck",
+    "setup": "pnpm run setup:python",
+    "setup:python": "uv sync --project packages/extractor"
+  },
+  "devDependencies": {
+    "concurrently": "^9.2.1",
+    "typescript": "^5.8.3"
+  }
+}

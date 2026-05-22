@@ -1,0 +1,18 @@
+{
+  "embed": {
+    "id": "BAAI/bge-m3",
+    "revision": "main"
+  },
+  "rerank": {
+    "id": "BAAI/bge-reranker-v2-m3",
+    "revision": "main"
+  },
+  "llm": {
+    "id": "onnx-community/Qwen3-1.7B-ONNX",
+    "revision": "main"
+  },
+  "llm_light": {
+    "id": "onnx-community/Qwen3-0.6B-ONNX",
+    "revision": "main"
+  }
+}
