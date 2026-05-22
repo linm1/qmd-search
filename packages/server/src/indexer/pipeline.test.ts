@@ -289,6 +289,83 @@ test('indexFile writes failed_files row when embed call fails', async () => {
   }
 });
 
+test('indexFile: sidecar embed error mid-batch — earlier batches retained, no partial commit from failed batch', async () => {
+  const { db, cleanup } = openTestDb();
+  const tmpDir = mkdtempSync(join(tmpdir(), 'qmd-pipeline-midbatch-'));
+
+  // Build a document with enough paragraphs to produce at least 2 embed batches
+  // (EMBED_BATCH_SIZE = 16 chunks per batch).  We generate 20 sections so the
+  // chunker produces >16 chunks and we hit a second batch.
+  const sections = Array.from({ length: 20 }, (_, i) =>
+    [`## Section ${i + 1}`, '', `Paragraph ${i + 1}: content for testing mid-batch failure isolation with enough text to form a chunk.`].join('\n'),
+  );
+  const content = ['# Big Document', '', ...sections].join('\n\n');
+
+  let embedCallCount = 0;
+
+  const restore = mockFetch((_url, init) => {
+    embedCallCount += 1;
+    const body = JSON.parse(init?.body as string) as { texts: string[] };
+
+    // Succeed on the first embed call, fail on the second (mid-batch).
+    if (embedCallCount === 1) {
+      return makeEmbedResponse(body.texts.length);
+    }
+
+    return new Response('Embed service error', { status: 500 });
+  });
+
+  try {
+    const filePath = join(tmpDir, 'big.md');
+    writeFileSync(filePath, content, 'utf8');
+
+    const config = makeConfig();
+    const mtime = Date.now();
+
+    let caughtError: Error | undefined;
+    try {
+      await indexFile(db, filePath, 'big.md', mtime, config);
+    } catch (err) {
+      caughtError = err as Error;
+    }
+
+    assert.ok(caughtError !== undefined, 'indexFile should rethrow the embed error');
+    assert.ok(embedCallCount >= 2, `Expected at least 2 embed calls, got ${embedCallCount}`);
+
+    // Earlier batches (batch 1) should be committed and retained.
+    const chunksAfterFailure = (
+      db.prepare('SELECT COUNT(*) AS cnt FROM chunks WHERE file_path = ?').get('big.md') as { cnt: number }
+    ).cnt;
+    assert.ok(
+      chunksAfterFailure > 0,
+      `Expected earlier-batch chunks to be retained after mid-batch failure, got ${chunksAfterFailure}`,
+    );
+
+    // Vector rows must exactly match retained chunk rows (no partial commits from
+    // the failed batch — i.e., no chunk rows without a corresponding vector).
+    const vecCount = (db.prepare('SELECT COUNT(*) AS cnt FROM chunks_vec').get() as { cnt: number }).cnt;
+    assert.equal(
+      vecCount,
+      chunksAfterFailure,
+      'Vector count must equal chunk count — no partial rows from the failed batch',
+    );
+
+    // failed_files must have a row keyed to 'big.md'.
+    const failedRow = db
+      .prepare('SELECT * FROM failed_files WHERE file_path = ?')
+      .get('big.md') as Record<string, unknown> | undefined;
+    assert.ok(failedRow !== undefined, 'failed_files should contain a row for big.md');
+    assert.ok(
+      typeof failedRow['error'] === 'string' && (failedRow['error'] as string).length > 0,
+      'error field should be non-empty',
+    );
+  } finally {
+    restore();
+    cleanup();
+    rmSync(tmpDir, { force: true, recursive: true });
+  }
+});
+
 test('indexFile handles mixed corpus with multiple .md files', async () => {
   const { db, cleanup } = openTestDb();
   const tmpDir = mkdtempSync(join(tmpdir(), 'qmd-pipeline-corpus-'));
