@@ -95,7 +95,7 @@ function mockFetch(
   handler: (url: string, init: RequestInit | undefined) => Response | Promise<Response>,
 ): () => void {
   const original = globalThis.fetch;
-  globalThis.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+  globalThis.fetch = (input: string | URL | Request, init?: RequestInit) => {
     const url =
       typeof input === 'string'
         ? input
@@ -107,6 +107,13 @@ function mockFetch(
   return () => {
     globalThis.fetch = original;
   };
+}
+
+function makeHealthzResponse(): Response {
+  return new Response(JSON.stringify({ ready: true }), {
+    status: 200,
+    headers: { 'Content-Type': 'application/json' },
+  });
 }
 
 function makeEmbedResponse(count: number): Response {
@@ -139,7 +146,8 @@ test('retrieval integration: BM25 finds expected file for each eval query', asyn
   // Copy corpus into a temp dir so paths are controlled
   const tempCorpus = mkdtempSync(join(tmpdir(), 'qmd-eval-corpus-'));
 
-  const restore = mockFetch((_url, init) => {
+  const restore = mockFetch((url, init) => {
+    if (url.endsWith('/healthz')) return makeHealthzResponse();
     const body = JSON.parse(init?.body as string) as { texts: string[] };
     return makeEmbedResponse(body.texts.length);
   });
@@ -155,7 +163,7 @@ test('retrieval integration: BM25 finds expected file for each eval query', asyn
     const filesToIndex = collectMarkdownFiles(tempCorpus);
     for (const absPath of filesToIndex) {
       const relPath = relative(tempCorpus, absPath).replace(/\\/g, '/');
-      await indexFile(db, absPath, relPath, mtime, config);
+      await indexFile(db, absPath, relPath, mtime, config, undefined, []);
     }
 
     // Load eval queries

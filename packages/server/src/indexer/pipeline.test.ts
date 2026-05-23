@@ -88,7 +88,7 @@ function mockFetch(
   handler: (url: string, init: RequestInit | undefined) => Response | Promise<Response>,
 ): () => void {
   const original = globalThis.fetch;
-  globalThis.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+  globalThis.fetch = (input: string | URL | Request, init?: RequestInit) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : (input as Request).url;
     return Promise.resolve(handler(url, init));
   };
@@ -97,12 +97,32 @@ function mockFetch(
   };
 }
 
+function makeHealthzResponse(): Response {
+  return new Response(JSON.stringify({ ready: true }), {
+    status: 200,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
 function makeEmbedResponse(count: number): Response {
   const vectors = Array.from({ length: count }, () => fakeVector());
   return new Response(JSON.stringify({ vectors }), {
     status: 200,
     headers: { 'Content-Type': 'application/json' },
   });
+}
+
+/**
+ * Wraps a handler so /healthz always returns ready:true.
+ * All other URLs are forwarded to the provided handler.
+ */
+function withHealthz(
+  handler: (url: string, init: RequestInit | undefined) => Response | Promise<Response>,
+): (url: string, init: RequestInit | undefined) => Response | Promise<Response> {
+  return (url, init) => {
+    if (url.endsWith('/healthz')) return makeHealthzResponse();
+    return handler(url, init);
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -130,10 +150,10 @@ test('indexFile inserts chunks and vectors for a .md file', async () => {
   const { db, cleanup } = openTestDb();
   const tmpDir = mkdtempSync(join(tmpdir(), 'qmd-pipeline-md-'));
 
-  const restore = mockFetch((_url, init) => {
+  const restore = mockFetch(withHealthz((_url, init) => {
     const body = JSON.parse(init?.body as string) as { texts: string[] };
     return makeEmbedResponse(body.texts.length);
-  });
+  }));
 
   try {
     const filePath = join(tmpDir, 'test.md');
@@ -156,7 +176,7 @@ test('indexFile inserts chunks and vectors for a .md file', async () => {
     const mtime = Date.now();
     const config = makeConfig();
 
-    await indexFile(db, filePath, 'docs/test.md', mtime, config);
+    await indexFile(db, filePath, 'docs/test.md', mtime, config, undefined, []);
 
     // Verify chunks were inserted
     const chunks = db.prepare('SELECT * FROM chunks WHERE file_path = ?').all('docs/test.md') as Array<Record<string, unknown>>;
@@ -183,11 +203,11 @@ test('indexFile skips unchanged file on second call', async () => {
 
   let embedCallCount = 0;
 
-  const restore = mockFetch((_url, init) => {
+  const restore = mockFetch(withHealthz((_url, init) => {
     const body = JSON.parse(init?.body as string) as { texts: string[] };
     embedCallCount += 1;
     return makeEmbedResponse(body.texts.length);
-  });
+  }));
 
   try {
     const filePath = join(tmpDir, 'unchanged.md');
@@ -198,7 +218,7 @@ test('indexFile skips unchanged file on second call', async () => {
     const config = makeConfig();
 
     // First index — should call embed
-    await indexFile(db, filePath, 'stable.md', mtime, config);
+    await indexFile(db, filePath, 'stable.md', mtime, config, undefined, []);
     const callsAfterFirst = embedCallCount;
     assert.ok(callsAfterFirst >= 1, 'embed should be called on first index');
 
@@ -206,7 +226,7 @@ test('indexFile skips unchanged file on second call', async () => {
     const chunksFirst = (db.prepare('SELECT COUNT(*) AS cnt FROM chunks WHERE file_path = ?').get('stable.md') as { cnt: number }).cnt;
 
     // Second index of the same file without changes — should skip
-    await indexFile(db, filePath, 'stable.md', mtime, config);
+    await indexFile(db, filePath, 'stable.md', mtime, config, undefined, []);
     assert.equal(embedCallCount, callsAfterFirst, 'embed should NOT be called again for unchanged file');
 
     // Chunk count should be the same
@@ -223,10 +243,10 @@ test('indexFile replaces chunks when file content changes', async () => {
   const { db, cleanup } = openTestDb();
   const tmpDir = mkdtempSync(join(tmpdir(), 'qmd-pipeline-update-'));
 
-  const restore = mockFetch((_url, init) => {
+  const restore = mockFetch(withHealthz((_url, init) => {
     const body = JSON.parse(init?.body as string) as { texts: string[] };
     return makeEmbedResponse(body.texts.length);
-  });
+  }));
 
   try {
     const filePath = join(tmpDir, 'changing.md');
@@ -234,12 +254,12 @@ test('indexFile replaces chunks when file content changes', async () => {
 
     // Write v1
     writeFileSync(filePath, '# Version 1\n\nFirst version of the document.\n', 'utf8');
-    await indexFile(db, filePath, 'changing.md', Date.now(), config);
+    await indexFile(db, filePath, 'changing.md', Date.now(), config, undefined, []);
     const hashV1 = ((db.prepare('SELECT file_hash FROM chunks WHERE file_path = ? LIMIT 1').get('changing.md')) as { file_hash: string } | undefined)?.file_hash;
 
     // Write v2 (different content → different hash)
     writeFileSync(filePath, '# Version 2\n\nSecond version with different content.\n', 'utf8');
-    await indexFile(db, filePath, 'changing.md', Date.now() + 1, config);
+    await indexFile(db, filePath, 'changing.md', Date.now() + 1, config, undefined, []);
     const hashV2 = ((db.prepare('SELECT file_hash FROM chunks WHERE file_path = ? LIMIT 1').get('changing.md')) as { file_hash: string } | undefined)?.file_hash;
 
     assert.ok(hashV1 !== undefined, 'v1 hash should be set');
@@ -260,9 +280,9 @@ test('indexFile writes failed_files row when embed call fails', async () => {
   const { db, cleanup } = openTestDb();
   const tmpDir = mkdtempSync(join(tmpdir(), 'qmd-pipeline-fail-'));
 
-  const restore = mockFetch((_url) => {
+  const restore = mockFetch(withHealthz((_url) => {
     return new Response('Internal Server Error', { status: 500 });
-  });
+  }));
 
   try {
     const filePath = join(tmpDir, 'error.md');
@@ -273,7 +293,7 @@ test('indexFile writes failed_files row when embed call fails', async () => {
 
     let caughtError: Error | undefined;
     try {
-      await indexFile(db, filePath, 'error.md', mtime, config);
+      await indexFile(db, filePath, 'error.md', mtime, config, undefined, []);
     } catch (err) {
       caughtError = err as Error;
     }
@@ -305,7 +325,7 @@ test('indexFile: sidecar embed error mid-batch — earlier batches retained, no 
 
   let embedCallCount = 0;
 
-  const restore = mockFetch((_url, init) => {
+  const restore = mockFetch(withHealthz((_url, init) => {
     embedCallCount += 1;
     const body = JSON.parse(init?.body as string) as { texts: string[] };
 
@@ -315,7 +335,7 @@ test('indexFile: sidecar embed error mid-batch — earlier batches retained, no 
     }
 
     return new Response('Embed service error', { status: 500 });
-  });
+  }));
 
   try {
     const filePath = join(tmpDir, 'big.md');
@@ -326,7 +346,7 @@ test('indexFile: sidecar embed error mid-batch — earlier batches retained, no 
 
     let caughtError: Error | undefined;
     try {
-      await indexFile(db, filePath, 'big.md', mtime, config);
+      await indexFile(db, filePath, 'big.md', mtime, config, undefined, []);
     } catch (err) {
       caughtError = err as Error;
     }
@@ -372,10 +392,10 @@ test('indexFile handles mixed corpus with multiple .md files', async () => {
   const { db, cleanup } = openTestDb();
   const tmpDir = mkdtempSync(join(tmpdir(), 'qmd-pipeline-corpus-'));
 
-  const restore = mockFetch((_url, init) => {
+  const restore = mockFetch(withHealthz((_url, init) => {
     const body = JSON.parse(init?.body as string) as { texts: string[] };
     return makeEmbedResponse(body.texts.length);
-  });
+  }));
 
   try {
     const files = [
@@ -390,7 +410,7 @@ test('indexFile handles mixed corpus with multiple .md files', async () => {
     for (const { name, content } of files) {
       const filePath = join(tmpDir, name);
       writeFileSync(filePath, content, 'utf8');
-      await indexFile(db, filePath, name, mtime, config);
+      await indexFile(db, filePath, name, mtime, config, undefined, []);
     }
 
     // All files should be indexed

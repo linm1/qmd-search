@@ -157,16 +157,16 @@ function seedChunkWithVector(
 // Mock fetch helpers
 // ---------------------------------------------------------------------------
 
-type MockFetchFn = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
+type MockFetchFn = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
 /**
  * Replace globalThis.fetch with a mock and restore after the callback.
  */
-async function withMockFetch<T>(mockFn: MockFetchFn, callback: () => Promise<T>): Promise<T> {
+async function withMockFetch<T>(mockFn: MockFetchFn, callback: () => T | Promise<T>): Promise<T> {
   const original = globalThis.fetch;
   globalThis.fetch = mockFn as typeof fetch;
   try {
-    return await callback();
+    return await Promise.resolve(callback()) as T;
   } finally {
     globalThis.fetch = original;
   }
@@ -174,7 +174,7 @@ async function withMockFetch<T>(mockFn: MockFetchFn, callback: () => Promise<T>)
 
 /** Mock that makes /healthz return ready:true, /rerank return equal scores. */
 function makeReadySidecarFetch(chunkCount: number = 1): MockFetchFn {
-  return async (input: RequestInfo | URL): Promise<Response> => {
+  return async (input: string | URL | Request): Promise<Response> => {
     const url = typeof input === 'string' ? input : input.toString();
 
     if (url.endsWith('/healthz')) {

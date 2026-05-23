@@ -14,6 +14,65 @@ import {
 import { embedBatch } from './embed';
 
 // ---------------------------------------------------------------------------
+// Sidecar readiness helpers
+// ---------------------------------------------------------------------------
+
+const SIDECAR_POLL_INTERVAL_MS = 2_000;
+export const EMBED_RETRY_DELAYS_MS = [1_000, 3_000, 9_000];
+
+/**
+ * Poll the sidecar /healthz endpoint until `ready === true` or timeout elapses.
+ * Resolves normally when ready, throws if the timeout is exceeded.
+ */
+export async function waitForSidecarReady(
+  extractorUrl: string,
+  timeoutMs: number = 60_000,
+): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      const res = await fetch(`${extractorUrl}/healthz`);
+      if (res.ok) {
+        const body = (await res.json()) as { ready?: boolean };
+        if (body.ready === true) return;
+      }
+    } catch {
+      // Network not ready yet — keep polling.
+    }
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) break;
+    await new Promise<void>((resolve) =>
+      setTimeout(resolve, Math.min(SIDECAR_POLL_INTERVAL_MS, remaining)),
+    );
+  }
+  throw new Error(`waitForSidecarReady: sidecar at ${extractorUrl} did not become ready within ${timeoutMs}ms`);
+}
+
+/**
+ * Call embedBatch with up to 3 retries on transient HTTP 500/503 or network errors.
+ * Each retry waits an exponentially increasing delay.
+ * @param retryDelaysMs - Delays between retries in ms. Override in tests to avoid sleeping.
+ */
+export async function embedBatchWithRetry(
+  texts: string[],
+  extractorUrl: string,
+  retryDelaysMs: readonly number[] = EMBED_RETRY_DELAYS_MS,
+): Promise<number[][]> {
+  let lastError: unknown;
+  for (let attempt = 0; attempt <= retryDelaysMs.length; attempt++) {
+    try {
+      return await embedBatch(texts, extractorUrl);
+    } catch (err) {
+      lastError = err;
+      if (attempt < retryDelaysMs.length) {
+        await new Promise<void>((resolve) => setTimeout(resolve, retryDelaysMs[attempt]));
+      }
+    }
+  }
+  throw lastError;
+}
+
+// ---------------------------------------------------------------------------
 // Constants
 // ---------------------------------------------------------------------------
 
@@ -109,6 +168,7 @@ export async function indexFile(
   mtime: number,
   config: ServerConfig,
   jobId?: string,
+  _embedRetryDelaysMs: readonly number[] = EMBED_RETRY_DELAYS_MS,
 ): Promise<number> {
   // ---- 1. Hash check -------------------------------------------------------
   const hash = await computeFileHash(filePath);
@@ -159,15 +219,27 @@ export async function indexFile(
 
   // ---- 5. Embed in batches of 16, one transaction per batch ----------------
   let chunksThisFile = 0;
+  let sidecarReady = false;
 
   for (let start = 0; start < chunksWithMeta.length; start += EMBED_BATCH_SIZE) {
     const batchChunks = chunksWithMeta.slice(start, start + EMBED_BATCH_SIZE);
     const texts = batchChunks.map((c) => c.embedText);
 
+    // Wait for sidecar readiness before the very first embed call of this run.
+    if (!sidecarReady) {
+      try {
+        await waitForSidecarReady(config.extractorUrl);
+        sidecarReady = true;
+      } catch (err) {
+        upsertFailedFile(db, relPath, mtime, String(err));
+        throw err;
+      }
+    }
+
     let vectors: number[][];
 
     try {
-      vectors = await embedBatch(texts, config.extractorUrl);
+      vectors = await embedBatchWithRetry(texts, config.extractorUrl, _embedRetryDelaysMs);
     } catch (err) {
       upsertFailedFile(db, relPath, mtime, String(err));
       throw err;
