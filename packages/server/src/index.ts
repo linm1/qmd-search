@@ -1,5 +1,12 @@
-import { pathToFileURL } from 'node:url';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
+import { config as loadDotenv } from 'dotenv';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+loadDotenv({ path: resolve(__dirname, '../../../.env') });
+
+import { serve } from '@hono/node-server';
 import Database from 'better-sqlite3';
 import { Hono } from 'hono';
 import { load as loadSqliteVec } from 'sqlite-vec';
@@ -56,16 +63,6 @@ export function buildApp(
 }
 
 
-function isMainModule(metaUrl: string): boolean {
-  const entryPoint = process.argv[1];
-
-  if (!entryPoint) {
-    return false;
-  }
-
-  return metaUrl === pathToFileURL(entryPoint).href;
-}
-
 function formatBootstrapSummary(bootstrap: ServerBootstrap): string {
   return [
     'qmd-search server bootstrap complete',
@@ -75,21 +72,12 @@ function formatBootstrapSummary(bootstrap: ServerBootstrap): string {
   ].join('\n');
 }
 
-function formatError(error: unknown): string {
-  if (error instanceof Error) {
-    return error.stack ?? error.message;
-  }
-
-  return String(error);
-}
-
 export async function main(env: NodeJS.ProcessEnv = process.env): Promise<void> {
   const bootstrap = bootstrapServer(env);
 
-  // We open a long-lived DB handle that stays open for the lifetime of the watcher.
-  // GC only reads chunks.file_hash (regular table), so we don't need sqlite-vec.
   const db = new Database(bootstrap.migration.dbPath);
   db.pragma('journal_mode = WAL');
+  loadSqliteVec(db);
 
   // ---------------------------------------------------------------------------
   // Startup fingerprint check — compare current models.json against the model
@@ -117,9 +105,12 @@ export async function main(env: NodeJS.ProcessEnv = process.env): Promise<void> 
     await bootPruneQueryLog(bootstrap.config.queryLogPath);
   }
 
-  const watcher = await startWatcher(db, bootstrap.config);
+  const app = buildApp(db, bootstrap.config);
+  serve({ fetch: app.fetch, port: bootstrap.config.port });
 
   process.stdout.write(`${formatBootstrapSummary(bootstrap)}\n`);
+
+  const watcher = await startWatcher(db, bootstrap.config);
 
   // Graceful shutdown: close watcher first, then DB.
   const shutdown = async (): Promise<void> => {
@@ -132,9 +123,3 @@ export async function main(env: NodeJS.ProcessEnv = process.env): Promise<void> 
   process.once('SIGINT', () => { void shutdown(); });
 }
 
-if (isMainModule(import.meta.url)) {
-  main().catch((error: unknown) => {
-    process.stderr.write(`${formatError(error)}\n`);
-    process.exitCode = 1;
-  });
-}
