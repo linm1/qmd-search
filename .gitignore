@@ -22,3 +22,12 @@ m*.md
 qmd*.md
 
 .claude/
+
+# Runtime artifacts produced by dev workflows
+qmd-search.db-shm
+qmd-search.db-wal
+packages/server/qmd-extractor-cache/
+
+# TypeScript build cache
+packages/web/tsconfig.tsbuildinfo
+*.tsbuildinfo
