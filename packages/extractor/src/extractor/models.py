@@ -82,6 +82,7 @@ class _SingleFlightLoader:
                 should_load = False
 
         if should_load:
+            old_done = self._done
             try:
                 loop = asyncio.get_event_loop()
                 self._model = await loop.run_in_executor(None, loader_fn)
@@ -90,6 +91,12 @@ class _SingleFlightLoader:
             except BaseException as exc:
                 self._error = exc
                 logger.error("Model load failed: %s", exc)
+                # Wake any waiters on the current attempt so they receive the error,
+                # then reset state so the next .get() caller can retry.
+                old_done.set()
+                self._loading = False
+                self._started = False
+                self._done = asyncio.Event()
                 raise
             finally:
                 self._loading = False
@@ -99,7 +106,10 @@ class _SingleFlightLoader:
         # Another coroutine is loading; wait for it without holding the lock.
         await self._done.wait()
         if self._error is not None:
-            raise self._error
+            # Clear the cached error before raising so the next caller retries.
+            err = self._error
+            self._error = None
+            raise err
         return self._model
 
 
