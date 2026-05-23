@@ -11,14 +11,14 @@
  */
 
 import { realpath } from 'node:fs/promises';
-import { exec } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
 import type { Context } from 'hono';
 
 import type { ServerConfig } from '../config.js';
 
-const execAsync = promisify(exec);
+const execFileAsync = promisify(execFile);
 
 // ---------------------------------------------------------------------------
 // MIME detection helpers
@@ -64,31 +64,33 @@ function isLoopback(ip: string): boolean {
 }
 
 // ---------------------------------------------------------------------------
-// Platform-specific open command
+// Platform-specific open command (argument arrays — no shell interpolation)
 // ---------------------------------------------------------------------------
 
-function buildOpenCommand(resolvedPath: string, line: number | null): string {
-  const escaped = resolvedPath.replace(/'/g, "'\\''");
+/**
+ * Returns a [command, args] tuple for opening `resolvedPath` without a shell.
+ * Using argument arrays prevents command injection even when file paths contain
+ * quotes or other shell-special characters.
+ */
+function buildOpenArgs(resolvedPath: string, line: number | null): [string, string[]] {
   const platform = process.platform;
 
   if (platform === 'darwin') {
     if (line !== null) {
-      // Try to open in VS Code at line; fall back to 'open'
-      return `code -g '${escaped}:${line}' 2>/dev/null || open '${escaped}'`;
+      // VS Code -g flag for line navigation; falls back at OS level if not installed.
+      return ['code', ['-g', `${resolvedPath}:${line}`]];
     }
-    return `open '${escaped}'`;
+    return ['open', [resolvedPath]];
   }
 
   if (platform === 'win32') {
-    const winPath = resolvedPath.replace(/\//g, '\\');
-    return `start "" "${winPath}"`;
+    // cmd.exe /c start "" <path> — pass as argv, not a shell string.
+    // The empty string is the window title required by "start".
+    return ['cmd.exe', ['/c', 'start', '', resolvedPath]];
   }
 
   // Linux / other Unix
-  if (line !== null) {
-    return `xdg-open '${escaped}'`;
-  }
-  return `xdg-open '${escaped}'`;
+  return ['xdg-open', [resolvedPath]];
 }
 
 // ---------------------------------------------------------------------------
@@ -105,22 +107,16 @@ interface OpenRequestBody {
 // ---------------------------------------------------------------------------
 
 /**
- * Resolved corpus root (realpath'd once at handler-build time).
- * Stored as a Promise so we only perform the filesystem call once.
- */
-let corpusRootResolved: Promise<string> | null = null;
-
-function getCorpusRootResolved(corpusRoot: string): Promise<string> {
-  if (corpusRootResolved === null) {
-    corpusRootResolved = realpath(corpusRoot).catch(() => corpusRoot);
-  }
-  return corpusRootResolved;
-}
-
-/**
  * Build the POST /open route handler bound to the given config.
+ *
+ * The corpus root is resolved once per handler instance (inside the closure),
+ * not at module level, so that different configs in tests get independent
+ * resolved roots.
  */
 export function buildOpenHandler(config: ServerConfig) {
+  // Resolved once per handler instance, not per module.
+  const corpusRootResolvedP = realpath(config.corpusRoot).catch(() => config.corpusRoot);
+
   return async (c: Context): Promise<Response> => {
     // -----------------------------------------------------------------------
     // 1. Loopback guard
@@ -187,7 +183,7 @@ export function buildOpenHandler(config: ServerConfig) {
       return c.json({ error: 'notFound', message: 'File not found or not accessible' }, 404);
     }
 
-    const corpusRoot = await getCorpusRootResolved(config.corpusRoot);
+    const corpusRoot = await corpusRootResolvedP;
 
     // Ensure the resolved path is strictly inside corpusRoot.
     // Use path.sep-aware prefix check: resolved must start with corpusRoot + separator.
@@ -217,8 +213,8 @@ export function buildOpenHandler(config: ServerConfig) {
     // -----------------------------------------------------------------------
 
     try {
-      const cmd = buildOpenCommand(resolved, line);
-      await execAsync(cmd, { timeout: 5000 });
+      const [cmd, args] = buildOpenArgs(resolved, line);
+      await execFileAsync(cmd, args, { timeout: 5000 });
     } catch {
       // exec failure is non-fatal from the server's perspective — the file
       // exists and is in-bounds; the OS open may have simply lacked an

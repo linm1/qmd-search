@@ -7,7 +7,7 @@ A local document search and Q&A tool for Quarto/Markdown corpora.  It combines B
 - `packages/core` — shared TypeScript types and utilities.
 - `packages/server` — Hono server (port 7332) with `/search`, `/index/status`, `/reindex`, `/embed`, and `/open` routes.
 - `packages/web` — Next.js 15 web UI with browser LLM generation via WebGPU.
-- `packages/extractor` — Python sidecar (port 7331) for embedding and reranking.
+- `packages/extractor` — Python sidecar (port 7333) for embedding and reranking.
 
 ## Prerequisites
 
@@ -42,7 +42,7 @@ Starts the server, web shell, and extractor concurrently.
 | `CORPUS_ROOT` | *(required)* | Absolute path to the directory of documents to index. |
 | `DB_PATH` | `./qmd-search.db` | SQLite database location. |
 | `PORT` | `7332` | Server port. |
-| `EXTRACTOR_URL` | `http://127.0.0.1:7331` | Python sidecar base URL. |
+| `EXTRACTOR_URL` | `http://127.0.0.1:7333` | Python sidecar base URL. |
 | `LIGHT_MODE` | `false` | Skip reranking; uses only BM25 + dense fusion. Faster on CPU-only machines. |
 | `LOG_QUERIES` | `false` | Append query logs to `queries.jsonl` (see Logging section). |
 | `QUERY_LOG_PATH` | `<DB_DIR>/queries.jsonl` | Override the query log file location. |

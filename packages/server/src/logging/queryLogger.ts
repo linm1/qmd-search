@@ -14,6 +14,7 @@
  */
 
 import { appendFile, readFile, writeFile } from 'node:fs/promises';
+import { dirname } from 'node:path';
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -136,7 +137,6 @@ export async function appendQueryLog(
  * Return the default query log path: `queries.jsonl` next to `dbPath`.
  */
 export function defaultQueryLogPath(dbPath: string): string {
-  const lastSep = Math.max(dbPath.lastIndexOf('/'), dbPath.lastIndexOf('\\'));
-  const dir = lastSep >= 0 ? dbPath.slice(0, lastSep) : '.';
+  const dir = dirname(dbPath);
   return `${dir}/queries.jsonl`;
 }
