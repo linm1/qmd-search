@@ -74,5 +74,9 @@ export async function embedText(
   if (opts.webGpuUnavailable) {
     return embedProxy(text);
   }
-  return embedLocal(text, opts.onProgress);
+  try {
+    return await embedLocal(text, opts.onProgress);
+  } catch {
+    return embedProxy(text);
+  }
 }

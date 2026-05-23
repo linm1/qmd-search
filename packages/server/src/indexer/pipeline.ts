@@ -7,6 +7,7 @@ import { chunkMarkdownDocument } from '../chunker/markdown';
 import {
   batchInsertChunksAndVectors,
   deleteChunksByFilePath,
+  resetFailedFile,
   updateJobProgress,
   upsertFailedFile,
   type DatabaseHandle,
@@ -175,7 +176,7 @@ export async function indexFile(
 
   // Use relPath for DB lookups — that is the key stored in the chunks table.
   if (isFileUnchanged(db, relPath, hash)) {
-    // File has not changed — nothing to do.
+    resetFailedFile(db, relPath);
     return 0;
   }
 
@@ -196,7 +197,8 @@ export async function indexFile(
       throw err;
     }
   } else {
-    // Unknown extension — skip silently.
+    // Unknown extension — skip silently. Clear any stale failure from a prior known-extension run.
+    resetFailedFile(db, relPath);
     return 0;
   }
 
@@ -266,5 +268,6 @@ export async function indexFile(
     });
   }
 
+  resetFailedFile(db, relPath);
   return chunksThisFile;
 }

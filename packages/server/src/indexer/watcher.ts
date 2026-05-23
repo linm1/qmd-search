@@ -175,6 +175,8 @@ export async function startWatcher(db: DatabaseHandle, config: ServerConfig): Pr
   // Per-file debounce timers.
   const debounceTimers = new Map<string, NodeJS.Timeout>();
 
+  let _reindexQueue: Promise<void> = Promise.resolve();
+
   const watcher = watch(join(corpusRoot, WATCH_GLOB), {
     ignored: IGNORE_GLOBS,
     persistent: true,
@@ -229,11 +231,11 @@ export async function startWatcher(db: DatabaseHandle, config: ServerConfig): Pr
   function reindexFile(absPath: string): void {
     const relPath = toRelPath(corpusRoot, absPath);
 
-    stat(absPath)
-      .then((s) => indexFile(db, absPath, relPath, s.mtimeMs, config))
-      .catch(() => {
-        // Errors are recorded in failed_files by indexFile.
-        // Stat failures (file gone) are silently ignored.
-      });
+    _reindexQueue = _reindexQueue.then(() =>
+      stat(absPath)
+        .then((s) => indexFile(db, absPath, relPath, s.mtimeMs, config))
+        .then(() => undefined)
+        .catch(() => {}),
+    );
   }
 }

@@ -70,7 +70,7 @@ export function useSearch(): UseSearchReturn {
           };
           setSearchError(codeMessages[err.code] ?? err.message ?? 'Search failed. Please try again.');
         } else {
-          setSearchError('An unexpected error occurred.');
+          setSearchError('Search failed. Please try again.');
         }
       }
     },

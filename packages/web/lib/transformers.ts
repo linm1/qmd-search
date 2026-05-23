@@ -92,25 +92,30 @@ export async function getEmbedPipeline(
   if (_embedPromise !== null) return _embedPromise;
 
   _embedPromise = (async (): Promise<Pipeline> => {
-    const { pipeline, env } = await getTransformers();
+    try {
+      const { pipeline, env } = await getTransformers();
 
-    // Allow remote model fetching (default) — models are cached in OPFS.
-    env.allowRemoteModels = true;
-    env.useBrowserCache = true;
+      // Allow remote model fetching (default) — models are cached in OPFS.
+      env.allowRemoteModels = true;
+      env.useBrowserCache = true;
 
-    const pipe = await pipeline('feature-extraction', EMBED_MODEL, {
-      device: 'webgpu',
-      dtype: 'fp32',
-      progress_callback: (progress: Record<string, unknown>) => {
-        onProgress?.({
-          percent: parsePercent(progress),
-          status: parseStatus(progress),
-        });
-      },
-    });
+      const pipe = await pipeline('feature-extraction', EMBED_MODEL, {
+        device: 'webgpu',
+        dtype: 'fp32',
+        progress_callback: (progress: Record<string, unknown>) => {
+          onProgress?.({
+            percent: parsePercent(progress),
+            status: parseStatus(progress),
+          });
+        },
+      });
 
-    _embedPipeline = pipe;
-    return pipe;
+      _embedPipeline = pipe;
+      return pipe;
+    } catch (err) {
+      _embedPromise = null;
+      throw err;
+    }
   })();
 
   return _embedPromise;

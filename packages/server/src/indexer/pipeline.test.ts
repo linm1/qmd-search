@@ -388,6 +388,51 @@ test('indexFile: sidecar embed error mid-batch — earlier batches retained, no 
   }
 });
 
+test('indexFile clears failed_files entry after successful reindex', async () => {
+  const { db, cleanup } = openTestDb();
+  const tmpDir = mkdtempSync(join(tmpdir(), 'qmd-pipeline-clear-fail-'));
+
+  let callCount = 0;
+  // First call: fail embed; second call: succeed.
+  const restore = mockFetch(withHealthz((_url, init) => {
+    callCount += 1;
+    if (callCount === 1) {
+      return new Response('Internal Server Error', { status: 500 });
+    }
+    const body = JSON.parse(init?.body as string) as { texts: string[] };
+    return makeEmbedResponse(body.texts.length);
+  }));
+
+  try {
+    const filePath = join(tmpDir, 'retry.md');
+    writeFileSync(filePath, '# Retry\n\nContent.\n', 'utf8');
+    const mtime = Date.now();
+    const config = makeConfig();
+
+    // First pass — embed fails → failed_files row written.
+    try {
+      await indexFile(db, filePath, 'retry.md', mtime, config, undefined, []);
+    } catch {
+      // expected
+    }
+
+    const before = db.prepare('SELECT * FROM failed_files WHERE file_path = ?').get('retry.md') as Record<string, unknown> | undefined;
+    assert.ok(before !== undefined, 'failed_files row should exist after failure');
+
+    // Second pass — embed succeeds → failed_files row must be cleared.
+    // Write new content so hash changes and isFileUnchanged returns false.
+    writeFileSync(filePath, '# Retry Updated\n\nNew content.\n', 'utf8');
+    await indexFile(db, filePath, 'retry.md', mtime + 1, config, undefined, []);
+
+    const after = db.prepare('SELECT * FROM failed_files WHERE file_path = ?').get('retry.md') as Record<string, unknown> | undefined;
+    assert.equal(after, undefined, 'failed_files row should be cleared after successful reindex');
+  } finally {
+    restore();
+    cleanup();
+    rmSync(tmpDir, { force: true, recursive: true });
+  }
+});
+
 test('indexFile handles mixed corpus with multiple .md files', async () => {
   const { db, cleanup } = openTestDb();
   const tmpDir = mkdtempSync(join(tmpdir(), 'qmd-pipeline-corpus-'));
