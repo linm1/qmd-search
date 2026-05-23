@@ -4,11 +4,13 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "node --eval \"console.log('server dev placeholder for M1.2+')\"",
+    "dev": "tsx watch src/serve.ts",
     "test": "tsx --test src/**/*.test.ts",
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
+    "@hono/node-server": "^1.14.4",
+    "dotenv": "^16.4.5",
     "@qmd-search/core": "workspace:*",
     "better-sqlite3": "^12.10.0",
     "chokidar": "^5.0.0",

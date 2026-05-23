@@ -1,3 +1,4 @@
+.env
 node_modules/
 .next/
 dist/
@@ -19,3 +20,5 @@ Thumbs.db
 
 m*.md
 qmd*.md
+
+.claude/

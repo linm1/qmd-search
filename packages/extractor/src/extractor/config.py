@@ -15,7 +15,12 @@ def _resolve_from_cwd(value: Path) -> Path:
 
 
 class ExtractorSettings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="", extra="ignore")
+    model_config = SettingsConfigDict(
+        env_prefix="",
+        extra="ignore",
+        env_file=str(DEFAULT_MODELS_JSON_PATH.parent / ".env"),
+        env_file_encoding="utf-8",
+    )
 
     corpus_root: Path = Field(validation_alias="CORPUS_ROOT")
     host: str = Field(default="127.0.0.1", validation_alias="EXTRACTOR_HOST")

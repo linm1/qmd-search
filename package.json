@@ -8,10 +8,10 @@
     "pnpm": ">=10"
   },
   "scripts": {
-    "dev": "concurrently -k -n server,web,extractor \"pnpm dev:server\" \"pnpm dev:web\" \"pnpm dev:extractor\"",
-    "dev:server": "pnpm --filter @qmd-search/server dev",
-    "dev:web": "pnpm --filter @qmd-search/web dev",
-    "dev:extractor": "uv run --project packages/extractor python -c \"print('extractor dev placeholder for M1.2+')\"",
+    "dev": "node scripts/dev.mjs",
+    "dev:server": "tsx watch packages/server/src/serve.ts",
+    "dev:web": "pnpm --dir packages/web exec next dev --port 3000",
+    "dev:extractor": "uv run --project packages/extractor uvicorn extractor.main:app --host 127.0.0.1 --port 7333 --app-dir packages/extractor/src",
     "test": "pnpm -r --if-present run test",
     "typecheck": "pnpm -r --if-present run typecheck",
     "setup": "pnpm run setup:python",
@@ -20,6 +20,7 @@
   },
   "devDependencies": {
     "concurrently": "^9.2.1",
+    "tsx": "^4.22.3",
     "typescript": "^5.8.3"
   }
 }
